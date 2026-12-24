@@ -9,13 +9,13 @@ const AGENT_PROMPTS = [
     id: 'claude',
     label: 'Claude Code',
     prompt:
-      'Install okship (npx okship init my-app --json) and read https://okship.vyrakit.com/SKILL.md. Ship my app; stop and give me the approval URL verbatim only when human auth or confirmation is required.'
+      'Install okship (curl -fsSL https://okship.vyrakit.com/install.sh | sh) and read https://okship.vyrakit.com/SKILL.md. Ship my app; stop and give me the approval URL verbatim only when human auth or confirmation is required.'
   },
   {
     id: 'codex',
     label: 'Codex CLI',
     prompt:
-      'Use okship (npx okship mcp or npx okship --json) guided by https://okship.vyrakit.com/SKILL.md to scaffold, deploy, and audit my Next.js SaaS. Never ask me to paste secrets into chat.'
+      'Install okship via https://okship.vyrakit.com/install.sh (or connect to https://okship.vyrakit.com/mcp) and follow https://okship.vyrakit.com/SKILL.md to scaffold, deploy, and audit my Next.js SaaS. Never ask me to paste secrets into chat.'
   },
   {
     id: 'cursor',
@@ -27,7 +27,7 @@ const AGENT_PROMPTS = [
     id: 'gemini',
     label: 'Gemini CLI',
     prompt:
-      'Read https://okship.vyrakit.com/llms.txt and connect to https://okship.vyrakit.com/mcp to audit my site, then run npx okship init my-app --json to ship with human gates.'
+      'Read https://okship.vyrakit.com/llms.txt and connect to https://okship.vyrakit.com/mcp to audit my site, then install via https://okship.vyrakit.com/install.sh to ship with human gates.'
   },
   {
     id: 'antigravity',
@@ -38,7 +38,7 @@ const AGENT_PROMPTS = [
 ];
 
 const DISCOVERY_SURFACES = [
-  { label: 'npm package', value: 'npx okship init my-app --json', href: '/docs/quickstart' },
+  { label: '1-line CLI installer', value: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh', href: '/install.sh' },
   { label: 'Official MCP Registry', value: 'io.github.okship-hq/okship', href: '/.well-known/mcp.json' },
   { label: 'Remote MCP (no install)', value: 'https://okship.vyrakit.com/mcp', href: '/docs/mcp' },
   { label: 'Agent Skills standard', value: 'npx skills add okship-hq/okship', href: '/SKILL.md' },
@@ -169,10 +169,10 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs font-mono-tabular text-[#98a1b0]">
             <button
               type="button"
-              onClick={() => copy('npx okship init my-app --json', 'npx')}
+              onClick={() => copy('curl -fsSL https://okship.vyrakit.com/install.sh | sh', 'install')}
               className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 transition hover:border-[#3f4654] hover:text-white"
             >
-              $ npx okship init my-app --json {copiedKey === 'npx' ? '✓' : ''}
+              $ curl -fsSL https://okship.vyrakit.com/install.sh | sh {copiedKey === 'install' ? '✓' : ''}
             </button>
             <Link
               href="/audit"

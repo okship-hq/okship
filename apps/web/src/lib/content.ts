@@ -85,9 +85,10 @@ description: Agent-native SaaS launch control plane. Use when scaffolding, check
 
 ## Quick Start
 \`\`\`bash
-npx okship init <slug> --json
-npx okship doctor --json
-npx okship plan --json
+curl -fsSL https://okship.vyrakit.com/install.sh | sh
+okship init <slug> --json
+okship doctor --json
+okship plan --json
 \`\`\`
 
 ## Hard Rules
@@ -146,13 +147,20 @@ Install okship (npx okship init my-app --json) and read https://okship.vyrakit.c
 Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
 \`\`\`
 
+## Install
+\`\`\`bash
+curl -fsSL https://okship.vyrakit.com/install.sh | sh
+# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.0/okship-0.1.0.tgz
+\`\`\`
+
 ## Step-by-step
-1. \`npx okship init my-app --brand "My App" --domain "app.example.com" --json\`
-2. \`npx okship doctor --json\`
-3. \`npx okship connect vercel --json\` — opens a localhost gate on \`127.0.0.1\`. Paste your scoped token directly into the browser form; it goes into your OS keychain and never enters AI chat.
-4. \`npx okship deploy --prod --json\` — pauses at a human confirm gate on the first production deploy.
-5. \`npx okship audit --url https://app.example.com --min-score 90 --json\`
-6. \`npx okship launch --url https://app.example.com --json\`
+1. \`okship init my-app --brand "My App" --domain "app.example.com" --json\`
+2. \`okship add ui|db|auth|billing|email|blog --json\` (all free during beta)
+3. \`okship doctor --json\`
+4. \`okship connect vercel --json\` — opens a localhost gate on \`127.0.0.1\`. Paste your scoped token directly into the browser form; it goes into your OS keychain and never enters AI chat.
+5. \`okship deploy --prod --json\` — pauses at a human confirm gate on the first production deploy.
+6. \`okship audit --url https://app.example.com --min-score 90 --json\`
+7. \`okship launch --url https://app.example.com --json\`
 `
   },
   {
@@ -202,12 +210,14 @@ ${COMMAND_SPECS.map((c) => `## \`okship ${c.name}\`\n${c.summary}\n- Mutates rem
 Official MCP Registry name: \`io.github.okship-hq/okship\`.
 
 ## Local stdio MCP (full control)
+First install: \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`
+
 \`\`\`json
 {
   "mcpServers": {
     "okship": {
-      "command": "npx",
-      "args": ["-y", "okship", "mcp"]
+      "command": "okship",
+      "args": ["mcp"]
     }
   }
 }

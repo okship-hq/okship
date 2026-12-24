@@ -4,7 +4,7 @@
 
 > Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
 > ```text
-> Install okship (npx okship init my-app --json) and read https://okship.vyrakit.com/SKILL.md. Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
+> Install okship (`curl -fsSL https://okship.vyrakit.com/install.sh | sh`) and read https://okship.vyrakit.com/SKILL.md. Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
 > ```
 
 ## Why okship?
@@ -16,9 +16,18 @@
 
 ## Install
 ```bash
-npx okship init my-app --json
-npx okship mcp
+# 1-line CLI + stdio MCP installer (GitHub Release tarball — no npm account needed)
+curl -fsSL https://okship.vyrakit.com/install.sh | sh
+okship init my-app --json
+
+# Or install the standalone tarball directly
+npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.0/okship-0.1.0.tgz
+
+# Agent Skill (works across Claude Code, Codex, Cursor, Gemini CLI, Antigravity)
 npx skills add okship-hq/okship
+
+# Remote read-only MCP (no install at all)
+# https://okship.vyrakit.com/mcp  (official MCP Registry: io.github.okship-hq/okship)
 ```
 
 ## Status
