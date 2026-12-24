@@ -1,0 +1,35 @@
+{
+  "name": "okship-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/web"
+  ],
+  "scripts": {
+    "build": "npm run build -w @okship/protocol && npm run build -w @okship/core && npm run build -w @okship/mcp && npm run build -w okship && npm run build -w @okship/web",
+    "build:libs": "npm run build -w @okship/protocol && npm run build -w @okship/core && npm run build -w @okship/mcp && npm run build -w okship",
+    "generate": "npm run build -w @okship/protocol && node packages/protocol/dist/scripts/generate.js",
+    "typecheck": "npm run typecheck -w @okship/protocol && npm run typecheck -w @okship/core && npm run typecheck -w @okship/mcp && npm run typecheck -w okship && npm run typecheck -w @okship/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:contract": "vitest run e2e/contract",
+    "test:sandbox": "vitest run e2e/sandbox",
+    "test:mcp": "vitest run e2e/mcp",
+    "test:discovery": "vitest run e2e/discovery",
+    "eval:agents": "node e2e/agents/run-eval.mjs",
+    "dev:web": "npm run dev -w @okship/web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "msw": "^2.7.5",
+    "tsup": "^8.5.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}

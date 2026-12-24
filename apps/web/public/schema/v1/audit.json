@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "final_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "checked_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "grade": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "F"
+      ]
+    },
+    "category_scores": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "security",
+          "seo",
+          "ai_discovery",
+          "social",
+          "compliance",
+          "performance"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "earned": {
+            "type": "number"
+          },
+          "possible": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "earned",
+          "possible"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "security",
+        "seo",
+        "ai_discovery",
+        "social",
+        "compliance",
+        "performance"
+      ]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "security",
+              "seo",
+              "ai_discovery",
+              "social",
+              "compliance",
+              "performance"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 0
+          },
+          "earned": {
+            "type": "number",
+            "minimum": 0
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "autofix_available": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "weight",
+          "earned",
+          "pass",
+          "evidence",
+          "fix",
+          "autofix_available"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "url",
+    "final_url",
+    "checked_at",
+    "score",
+    "grade",
+    "category_scores",
+    "checks",
+    "summary",
+    "duration_ms"
+  ],
+  "additionalProperties": false
+}

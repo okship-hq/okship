@@ -1,0 +1,468 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { SiteHeader } from './SiteHeader';
+
+const AGENT_PROMPTS = [
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    prompt:
+      'Install okship (npx okship init my-app --json) and read https://okship.vyrakit.com/SKILL.md. Ship my app; stop and give me the approval URL verbatim only when human auth or confirmation is required.'
+  },
+  {
+    id: 'codex',
+    label: 'Codex CLI',
+    prompt:
+      'Use okship (npx okship mcp or npx okship --json) guided by https://okship.vyrakit.com/SKILL.md to scaffold, deploy, and audit my Next.js SaaS. Never ask me to paste secrets into chat.'
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    prompt:
+      'Add the okship skill via "npx skills add okship-hq/okship" and follow https://okship.vyrakit.com/SKILL.md to initialize, deploy, and verify my app passes okship audit >= 90.'
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini CLI',
+    prompt:
+      'Read https://okship.vyrakit.com/llms.txt and connect to https://okship.vyrakit.com/mcp to audit my site, then run npx okship init my-app --json to ship with human gates.'
+  },
+  {
+    id: 'antigravity',
+    label: 'Antigravity',
+    prompt:
+      'Follow https://okship.vyrakit.com/SKILL.md using okship CLI (--json). Pause whenever exit code 20/21/22/23 occurs, show me the gate URL verbatim, wait, and resume.'
+  }
+];
+
+const DISCOVERY_SURFACES = [
+  { label: 'npm package', value: 'npx okship init my-app --json', href: '/docs/quickstart' },
+  { label: 'Official MCP Registry', value: 'io.github.okship-hq/okship', href: '/.well-known/mcp.json' },
+  { label: 'Remote MCP (no install)', value: 'https://okship.vyrakit.com/mcp', href: '/docs/mcp' },
+  { label: 'Agent Skills standard', value: 'npx skills add okship-hq/okship', href: '/SKILL.md' },
+  { label: 'A2A Agent Card', value: '/.well-known/agent-card.json', href: '/.well-known/agent-card.json' },
+  { label: 'LLM Context Map', value: '/llms.txt & /llms-full.txt', href: '/llms.txt' },
+  { label: 'OpenAPI 3.1 + Schemas', value: '/openapi.json · /schema/v1/*', href: '/openapi.json' },
+  { label: 'Markdown Negotiation', value: 'Accept: text/markdown', href: '/docs/discovery' }
+];
+
+type SimPhase = 'paused' | 'approved' | 'denied';
+
+export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
+  const [mode, setMode] = useState<'human' | 'agent'>('human');
+  const [selectedAgent, setSelectedAgent] = useState(AGENT_PROMPTS[0]!);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [simPhase, setSimPhase] = useState<SimPhase>('paused');
+
+  const copy = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
+  const toggle = (
+    <div className="inline-flex rounded-full border border-[#232832] bg-[#111419] p-0.5 text-xs font-mono-tabular">
+      <button
+        type="button"
+        onClick={() => setMode('human')}
+        className={`rounded-full px-3 py-1 transition ${
+          mode === 'human' ? 'bg-[#f4f4f5] text-[#0b0d10] font-semibold' : 'text-[#98a1b0] hover:text-white'
+        }`}
+      >
+        Human
+      </button>
+      <button
+        type="button"
+        onClick={() => setMode('agent')}
+        className={`rounded-full px-3 py-1 transition ${
+          mode === 'agent' ? 'bg-[#10b981] text-[#052e16] font-semibold' : 'text-[#98a1b0] hover:text-white'
+        }`}
+      >
+        Agent / MD
+      </button>
+    </div>
+  );
+
+  if (mode === 'agent') {
+    return (
+      <div className="min-h-screen bg-[#0b0d10]">
+        <SiteHeader right={toggle} />
+        <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#10b981]/30 bg-[#10b981]/10 px-4 py-3">
+            <div className="font-mono-tabular text-xs text-[#10b981]">
+              ● AGENT VIEW · Content-Type: text/markdown · curl -H &quot;Accept: text/markdown&quot; https://okship.vyrakit.com
+            </div>
+            <button
+              type="button"
+              onClick={() => copy(agentMarkdown, 'agent-md')}
+              className="rounded-md bg-[#10b981] px-3 py-1.5 font-mono-tabular text-xs font-semibold text-[#052e16]"
+            >
+              {copiedKey === 'agent-md' ? 'Copied' : 'Copy Markdown'}
+            </button>
+          </div>
+          <pre className="overflow-x-auto rounded-xl border border-[#232832] bg-[#111419] p-6 font-mono-tabular text-xs leading-relaxed text-[#e4e4e7]">
+            {agentMarkdown}
+          </pre>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0b0d10] console-grid">
+      <SiteHeader right={toggle} />
+
+      <main className="mx-auto max-w-6xl px-4 pb-24 pt-14 sm:px-6 sm:pt-20">
+        {/* Hero */}
+        <section className="mx-auto max-w-3xl text-center">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#232832] bg-[#111419] px-3 py-1 font-mono-tabular text-xs text-[#98a1b0]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" />
+            MIT open source · Free during beta · io.github.okship-hq/okship
+          </div>
+          <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-6xl">
+            AI runs the launch.
+            <br />
+            <span className="text-[#98a1b0]">You just press approve.</span>
+          </h1>
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#98a1b0] sm:text-lg">
+            ShipFast was built for humans copying boilerplates. <strong className="text-white">okship</strong> is a CLI, MCP server, and approval control plane built for AI coding agents — with zero secrets in chat.
+          </p>
+
+          {/* One-line Prompt CTA */}
+          <div className="mt-8 overflow-hidden rounded-2xl border border-[#232832] bg-[#111419] text-left shadow-2xl shadow-black/40">
+            <div className="flex items-center justify-between border-b border-[#232832] px-3 py-2">
+              <div className="flex flex-wrap gap-1">
+                {AGENT_PROMPTS.map((ap) => (
+                  <button
+                    key={ap.id}
+                    type="button"
+                    onClick={() => setSelectedAgent(ap)}
+                    className={`rounded-md px-2.5 py-1 text-xs transition ${
+                      selectedAgent.id === ap.id
+                        ? 'bg-[#232832] text-white font-medium'
+                        : 'text-[#98a1b0] hover:text-white'
+                    }`}
+                  >
+                    {ap.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => copy(selectedAgent.prompt, 'prompt')}
+                className="rounded-md bg-[#10b981] px-3 py-1 font-mono-tabular text-xs font-semibold text-[#052e16] transition hover:bg-[#34d399]"
+              >
+                {copiedKey === 'prompt' ? 'Copied!' : 'Copy prompt'}
+              </button>
+            </div>
+            <p className="p-4 font-mono-tabular text-xs leading-relaxed text-[#e4e4e7] sm:text-sm">
+              {selectedAgent.prompt}
+            </p>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs font-mono-tabular text-[#98a1b0]">
+            <button
+              type="button"
+              onClick={() => copy('npx okship init my-app --json', 'npx')}
+              className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 transition hover:border-[#3f4654] hover:text-white"
+            >
+              $ npx okship init my-app --json {copiedKey === 'npx' ? '✓' : ''}
+            </button>
+            <Link
+              href="/audit"
+              className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 text-white transition hover:border-[#10b981]/60"
+            >
+              Try Free Audit →
+            </Link>
+          </div>
+        </section>
+
+        {/* Interactive Split-Pane Simulator */}
+        <section className="mt-16">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-medium text-white">Interactive Gate Simulator</h2>
+              <p className="text-sm text-[#98a1b0]">
+                Try clicking Approve on the right — see how an agent pauses at <span className="font-mono-tabular text-[#f59e0b]">exit 22</span> and resumes cleanly.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSimPhase('paused')}
+              className="rounded-md border border-[#232832] bg-[#111419] px-3 py-1.5 font-mono-tabular text-xs text-[#98a1b0] hover:text-white"
+            >
+              Reset demo
+            </button>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* Left: AI Terminal */}
+            <div className="rounded-2xl border border-[#232832] bg-[#0e1116] p-5 lg:col-span-7">
+              <div className="mb-4 flex items-center justify-between border-b border-[#1d222c] pb-3 font-mono-tabular text-xs">
+                <div className="flex items-center gap-2 text-[#98a1b0]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
+                  <span className="ml-2">agent-session · okship v0.1.0</span>
+                </div>
+                <span
+                  className={
+                    simPhase === 'paused'
+                      ? 'text-[#f59e0b]'
+                      : simPhase === 'approved'
+                        ? 'text-[#10b981]'
+                        : 'text-[#ef4444]'
+                  }
+                >
+                  {simPhase === 'paused'
+                    ? '● EXIT 22 · NEEDS_HUMAN'
+                    : simPhase === 'approved'
+                      ? '● EXIT 0 · LIVE'
+                      : '● DENIED · STOPPED'}
+                </span>
+              </div>
+
+              <div className="space-y-2.5 font-mono-tabular text-xs leading-relaxed">
+                <div>
+                  <span className="text-[#667085]">$</span>{' '}
+                  <span className="text-white">okship init acme-notes --json</span>
+                  <div className="pl-3 text-[#10b981]">
+                    ✓ ok · created AGENTS.md, SKILL.md, llms.txt, /privacy, /terms, /refund
+                  </div>
+                </div>
+                <div>
+                  <span className="text-[#667085]">$</span>{' '}
+                  <span className="text-white">okship doctor --json</span>
+                  <div className="pl-3 text-[#10b981]">
+                    ✓ ok · vercel credential present (keychain · value hidden)
+                  </div>
+                </div>
+                <div>
+                  <span className="text-[#667085]">$</span>{' '}
+                  <span className="text-white">okship deploy --prod --json</span>
+                  {simPhase === 'paused' && (
+                    <div className="mt-1 rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/10 p-3 text-[#fbbf24]">
+                      {`{ "status": "needs_human", "exit": 22, "gate": { "id": "gate_9xK2", "risk": "medium", "url": "https://okship.vyrakit.com/approve/gate_9xK2" } }`}
+                    </div>
+                  )}
+                  {simPhase === 'denied' && (
+                    <div className="mt-1 rounded-lg border border-[#ef4444]/40 bg-[#ef4444]/10 p-3 text-[#fca5a5]">
+                      {`{ "status": "failed", "error": { "code": "E_GATE_DENIED", "fix": "Respect the denial and ask the user how to proceed." } }`}
+                    </div>
+                  )}
+                  {simPhase === 'approved' && (
+                    <div className="space-y-2 pl-3 pt-1">
+                      <div className="text-[#10b981]">✓ gate_9xK2 approved · resuming deploy…</div>
+                      <div className="text-[#10b981]">✓ deployed · https://acme-notes.vercel.app</div>
+                      <div>
+                        <span className="text-[#667085]">$</span>{' '}
+                        <span className="text-white">okship audit --min-score 90 --json</span>
+                        <div className="pl-3 text-[#10b981]">✓ 98/100 (Grade A) · AI discovery 25/25 · compliance 15/15</div>
+                      </div>
+                      <div>
+                        <span className="text-[#667085]">$</span>{' '}
+                        <span className="text-white">okship launch --json</span>
+                        <div className="pl-3 text-[#10b981]">✓ IndexNow 202 Accepted · launch kit ready</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Tactile Human Approval Card */}
+            <div className="flex flex-col justify-between rounded-2xl border border-[#232832] bg-[#111419] p-6 lg:col-span-5">
+              <div>
+                <div className="mb-4 flex items-center justify-between font-mono-tabular text-xs">
+                  <span
+                    className={
+                      simPhase === 'paused'
+                        ? 'text-[#f59e0b]'
+                        : simPhase === 'approved'
+                          ? 'text-[#10b981]'
+                          : 'text-[#ef4444]'
+                    }
+                  >
+                    ● {simPhase === 'paused' ? 'NEEDS_HUMAN' : simPhase === 'approved' ? 'APPROVED' : 'DENIED'}
+                  </span>
+                  <span className="rounded-full border border-[#f59e0b]/40 px-2 py-0.5 text-[10px] uppercase text-[#f59e0b]">
+                    medium risk
+                  </span>
+                </div>
+                <h3 className="text-lg font-semibold text-white">
+                  Confirm first production deploy for acme-notes
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#98a1b0]">
+                  Your AI agent paused before publishing <code className="font-mono-tabular text-white">acme-notes</code> to Vercel production. No API token ever entered chat.
+                </p>
+
+                <dl className="mt-5 grid grid-cols-2 gap-3 rounded-xl border border-[#232832] bg-[#0b0d10] p-3.5 font-mono-tabular text-xs">
+                  <div>
+                    <dt className="text-[#667085]">agent</dt>
+                    <dd className="mt-0.5 text-white">Claude Code</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#667085]">provider</dt>
+                    <dd className="mt-0.5 text-white">vercel</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#667085]">estimated cost</dt>
+                    <dd className="mt-0.5 text-[#10b981]">$0.00 (beta)</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#667085]">gate id</dt>
+                    <dd className="mt-0.5 text-white">gate_9xK2</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="mt-6 flex gap-2.5">
+                {simPhase === 'paused' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSimPhase('approved')}
+                      className="flex-1 rounded-xl bg-[#10b981] px-4 py-2.5 text-sm font-semibold text-[#052e16] transition hover:bg-[#34d399]"
+                    >
+                      Approve &amp; Continue
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSimPhase('denied')}
+                      className="rounded-xl border border-[#2e3440] px-4 py-2.5 text-sm text-[#d4d4d8] transition hover:border-[#ef4444]/60 hover:text-white"
+                    >
+                      Deny
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSimPhase('paused')}
+                    className="w-full rounded-xl border border-[#2e3440] bg-[#161b22] px-4 py-2.5 text-sm font-medium text-white transition hover:border-[#3f4654]"
+                  >
+                    Replay approval gate
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Discovery Matrix */}
+        <section className="mt-20">
+          <div className="mb-6">
+            <h2 className="text-2xl font-semibold text-white">Discoverable everywhere AI agents look</h2>
+            <p className="mt-1 text-sm text-[#98a1b0]">
+              Every manifest is generated from a single Zod v4 protocol package and verified in CI.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {DISCOVERY_SURFACES.map((s) => (
+              <Link
+                key={s.label}
+                href={s.href}
+                className="group rounded-xl border border-[#232832] bg-[#111419] p-4 transition hover:border-[#10b981]/50"
+              >
+                <div className="text-xs text-[#98a1b0]">{s.label}</div>
+                <div className="mt-1.5 font-mono-tabular text-xs font-medium text-white group-hover:text-[#10b981]">
+                  {s.value}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Comparison */}
+        <section className="mt-20">
+          <h2 className="mb-6 text-2xl font-semibold text-white">Static boilerplates vs. okship</h2>
+          <div className="overflow-x-auto rounded-2xl border border-[#232832] bg-[#111419]">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[#232832] font-mono-tabular text-xs text-[#98a1b0]">
+                <tr>
+                  <th className="px-5 py-3">Dimension</th>
+                  <th className="px-5 py-3">Traditional boilerplate</th>
+                  <th className="px-5 py-3 text-[#10b981]">okship</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1d222c] text-[#d4d4d8]">
+                <tr>
+                  <td className="px-5 py-3 font-medium text-white">Primary operator</td>
+                  <td className="px-5 py-3 text-[#98a1b0]">Human reading docs</td>
+                  <td className="px-5 py-3">AI agent via CLI / MCP / SKILL.md</td>
+                </tr>
+                <tr>
+                  <td className="px-5 py-3 font-medium text-white">Credentials</td>
+                  <td className="px-5 py-3 text-[#98a1b0]">Copy-paste .env into chat</td>
+                  <td className="px-5 py-3">Localhost form → OS keychain (zero leaks)</td>
+                </tr>
+                <tr>
+                  <td className="px-5 py-3 font-medium text-white">Errors &amp; pauses</td>
+                  <td className="px-5 py-3 text-[#98a1b0]">Human-only prose</td>
+                  <td className="px-5 py-3 font-mono-tabular text-xs">EXIT 20/21/22/23/40/41 + gate URL</td>
+                </tr>
+                <tr>
+                  <td className="px-5 py-3 font-medium text-white">Launch readiness</td>
+                  <td className="px-5 py-3 text-[#98a1b0]">&ldquo;It compiles&rdquo;</td>
+                  <td className="px-5 py-3">100-pt SEO, AI-discovery &amp; MoR compliance audit</td>
+                </tr>
+                <tr>
+                  <td className="px-5 py-3 font-medium text-white">Cost</td>
+                  <td className="px-5 py-3 text-[#98a1b0]">$129–$299 upfront</td>
+                  <td className="px-5 py-3 text-[#10b981]">Free during beta (MIT core)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Bottom CTA */}
+        <section className="mt-20 rounded-2xl border border-[#232832] bg-[#111419] p-8 text-center">
+          <h2 className="text-2xl font-semibold text-white">Start without installing anything</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-[#98a1b0]">
+            Run our deterministic 100-point audit on any live URL right now — or connect your agent to <code className="font-mono-tabular text-white">https://okship.vyrakit.com/mcp</code>.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/audit"
+              className="rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] transition hover:bg-[#34d399]"
+            >
+              Audit a URL free
+            </Link>
+            <Link
+              href="/pricing"
+              className="rounded-xl border border-[#2e3440] px-5 py-2.5 text-sm font-medium text-white transition hover:border-[#3f4654]"
+            >
+              Pricing &amp; Pro Waitlist
+            </Link>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-[#1d222c] py-8 text-center font-mono-tabular text-xs text-[#667085]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
+          <span>
+            okship-hq · MIT licensed · free beta ·{' '}
+            <a href="mailto:support@okship.vyrakit.com" className="text-[#98a1b0] hover:text-white">
+              support@okship.vyrakit.com
+            </a>
+          </span>
+          <div className="flex flex-wrap gap-4">
+            <Link href="/privacy" className="hover:text-white">Privacy</Link>
+            <Link href="/terms" className="hover:text-white">Terms</Link>
+            <Link href="/refund" className="hover:text-white">Refund</Link>
+            <Link href="/llms.txt" className="hover:text-white">/llms.txt</Link>
+            <Link href="/SKILL.md" className="hover:text-white">/SKILL.md</Link>
+            <Link href="/openapi.json" className="hover:text-white">/openapi.json</Link>
+            <Link href="/.well-known/agent-card.json" className="hover:text-white">agent-card.json</Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

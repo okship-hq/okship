@@ -1,0 +1,36 @@
+# okship
+
+**Agent-native SaaS launch control plane.** AI runs `init → doctor → deploy → audit → launch`. Humans only approve auth, confirmations, and (post-beta) payments.
+
+> Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
+> ```text
+> Install okship (npx okship init my-app --json) and read https://okship.vyrakit.com/SKILL.md. Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
+> ```
+
+## Why okship?
+- **One engine, three surfaces**: CLI (`--json` / `--ndjson`), local stdio & remote Streamable HTTP MCP, and HTTP API share the exact same Zod v4 protocol envelope.
+- **Human gates, zero secrets in chat**: `okship connect` opens a localhost ephemeral form writing directly to your OS keychain (never into AI chat or cloud storage).
+- **Fixed exit codes**: `0` OK · `10` input · `20` auth gate · `21` payment gate (reserved) · `22` confirm gate · `23` input gate · `40` mandate exceeded (reserved).
+- **Deterministic zero-LLM audit**: 100-point check across security, SEO, AI discoverability (`llms.txt`, AI crawlers, JSON-LD, Markdown negotiation), social cards, compliance, and performance.
+- **Built for discovery**: npm (`okship`), official MCP Registry (`io.github.okship-hq/okship`), Agent Skills (`npx skills add okship-hq/okship`), A2A agent card, OpenAPI 3.1, and `llms.txt`.
+
+## Install
+```bash
+npx okship init my-app --json
+npx okship mcp
+npx skills add okship-hq/okship
+```
+
+## Status
+**Free Beta (v0.1.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
+
+## Development
+```bash
+npm install
+npm run build
+npm run generate
+npm run test
+```
+
+## Security
+See [SECURITY.md](./SECURITY.md).

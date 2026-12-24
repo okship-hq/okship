@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "plan": {
+      "default": "free",
+      "type": "string",
+      "enum": [
+        "free",
+        "pro",
+        "team"
+      ]
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "daily_remote_audits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cloud_devices": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "receipt_retention_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "daily_remote_audits",
+        "cloud_devices",
+        "receipt_retention_days"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "plan",
+    "features",
+    "limits"
+  ],
+  "additionalProperties": false
+}

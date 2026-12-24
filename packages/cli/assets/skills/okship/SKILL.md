@@ -1,0 +1,62 @@
+---
+name: okship
+description: Agent-native SaaS launch control plane. Use when scaffolding, checking, connecting providers (GitHub, Vercel, Cloudflare), deploying, attaching custom domains, auditing SEO/AI-discoverability/compliance, or launching a web app while delegating auth, confirmations, and payments to human approval gates.
+---
+
+# okship — Agent Operating Guide
+
+`okship` lets AI coding agents run the full SaaS launch loop while humans only approve auth, high-risk confirmations, and payments.
+
+## Quick Start Prompt
+```bash
+npx okship init <slug> --json
+npx okship doctor --json
+npx okship plan --json
+```
+
+## Non-Negotiable Rules
+1. **Always pass `--json`** (or use the `okship_*` MCP tools) and parse the `okship: "1"` envelope.
+2. **Never ask the user to paste API tokens, passwords, or cookies into chat.** Always run `okship connect <provider> --json`, which opens a localhost ephemeral form writing directly into the OS keychain.
+3. **Whenever `status === "needs_human"` (exit codes `20`, `21`, `22`, `23`)**:
+   - Show `gate.url` (or `gate.cloud_url` and `gate.user_code`) **verbatim** to the user.
+   - Copy `gate.reason` clearly so the human knows what they are approving and its risk level.
+   - Wait for completion using `gate.wait_cmd` (`okship wait <gate_id> --json`).
+   - Run `gate.resume_cmd` (`okship resume --json`) once approved.
+4. **If denied (`E_GATE_DENIED`)**: stop immediately and respect the decision.
+5. **Follow `next[]`** where `auto: true`. Always ask before executing entries where `auto: false`.
+6. **Before declaring launch complete**: run `okship audit --url <live_url> --json` and fix checks until score >= 90.
+
+## Exit Codes
+- `0` OK — continue with `next[]`
+- `10` INVALID_INPUT — fix args using `error.fix` and retry
+- `11` NOT_INITIALIZED — run `okship init <slug> --json`
+- `12` PRECONDITION_FAILED — run `okship doctor --json` or fix failing audit checks
+- `20` NEEDS_HUMAN_AUTH — show `gate.url` verbatim, then wait & resume
+- `21` NEEDS_HUMAN_PAYMENT — reserved for post-beta billing
+- `22` NEEDS_HUMAN_CONFIRM — show `gate.url` verbatim, then wait & resume
+- `23` NEEDS_HUMAN_INPUT — collect human decision, then retry
+- `30` PROVIDER_UNAVAILABLE — back off `retry_after_s` seconds and retry
+- `31` PROVIDER_REJECTED — inspect `error.provider_message` and fix config
+- `40` MANDATE_EXCEEDED — reserved for post-beta spend mandates
+- `41` ENTITLEMENT_REQUIRED — reserved for post-beta Pro features
+
+## Standard Launch Workflow
+1. `okship init <slug> --brand "Brand" --domain "app.example.com" --json`
+2. Add only the modules needed (all free during beta):
+   - `okship add ui --json` (landing sections, pricing, FAQ)
+   - `okship add db --json` (Neon Postgres + Drizzle schema)
+   - `okship add auth --json` (Better Auth: GitHub/Google/Email)
+   - `okship add billing --provider stripe --json` (or `paddle` | `creem`)
+   - `okship add email --json` (Resend)
+   - `okship add blog --json` (SEO + Article JSON-LD)
+3. `okship doctor --json`
+4. `okship connect vercel --json` → show `gate.url` → `okship wait <id> --json`
+5. `okship deploy --prod --json` → show confirm `gate.url` → `okship wait <id> --json` → `okship resume --json`
+6. `okship domain add app.example.com --json` (optional)
+7. `okship audit --url https://app.example.com --min-score 90 --json` (or `okship audit --fix --json` locally)
+8. `okship launch --url https://app.example.com --json`
+
+## MCP Usage
+- Local stdio MCP: `npx okship mcp`
+- Remote read-only MCP (no install): `https://okship.vyrakit.com/mcp` (`audit_url`, `search_docs`, `get_spec`)
+- Full protocol spec: `https://okship.vyrakit.com/llms.txt` and `references/protocol.md`.

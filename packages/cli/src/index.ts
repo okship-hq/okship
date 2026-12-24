@@ -1,0 +1,306 @@
+import { Command } from 'commander';
+import { CLI_VERSION, type Envelope, type ExitCode } from '@okship/protocol';
+import {
+  cmdAdd,
+  cmdAudit,
+  cmdBilling,
+  cmdConnect,
+  cmdDeploy,
+  cmdDoctor,
+  cmdDomainAdd,
+  cmdExplain,
+  cmdGates,
+  cmdInit,
+  cmdLaunch,
+  cmdLogin,
+  cmdPlan,
+  cmdResume,
+  cmdSchema,
+  cmdStatus,
+  cmdWait,
+  type CommandOutcome,
+  type EngineContext
+} from '@okship/core';
+import { runStdioMcpServer } from '@okship/mcp';
+
+interface GlobalOpts {
+  json?: boolean;
+  ndjson?: boolean;
+  nonInteractive?: boolean;
+  dryRun?: boolean;
+  yes?: boolean;
+  cwd?: string;
+  verbose?: boolean;
+}
+
+function shouldUseJson(opts: GlobalOpts): boolean {
+  if (opts.json) return true;
+  if (process.env.OKSHIP_JSON === '1') return true;
+  if (process.env.CI === '1' || process.env.CI === 'true') return true;
+  if (!process.stdout.isTTY) return true;
+  return false;
+}
+
+function printHuman(envelope: Envelope): void {
+  const badge =
+    envelope.status === 'ok'
+      ? 'OK'
+      : envelope.status === 'needs_human'
+        ? 'NEEDS_HUMAN'
+        : envelope.status.toUpperCase();
+  process.stdout.write(`[${badge}] okship ${envelope.command}\n`);
+  if (envelope.gate) {
+    process.stdout.write(`  Title: ${envelope.gate.title}\n`);
+    process.stdout.write(`  Reason: ${envelope.gate.reason}\n`);
+    if (envelope.gate.url) process.stdout.write(`  URL: ${envelope.gate.url}\n`);
+    if (envelope.gate.cloud_url) process.stdout.write(`  Cloud URL: ${envelope.gate.cloud_url}\n`);
+    if (envelope.gate.user_code) process.stdout.write(`  Code: ${envelope.gate.user_code}\n`);
+    process.stdout.write(`  Next: ${envelope.gate.wait_cmd}\n`);
+  }
+  if (envelope.error) {
+    process.stdout.write(`  Error: ${envelope.error.code} — ${envelope.error.message}\n`);
+    process.stdout.write(`  Fix: ${envelope.error.fix}\n`);
+  }
+  if (envelope.data && envelope.status === 'ok') {
+    if (typeof envelope.data.summary === 'string') {
+      process.stdout.write(`  ${envelope.data.summary}\n`);
+    } else if (typeof envelope.data.url === 'string') {
+      process.stdout.write(`  URL: ${envelope.data.url}\n`);
+    } else if (typeof envelope.data.target_dir === 'string') {
+      process.stdout.write(`  Created: ${envelope.data.target_dir}\n`);
+    }
+  }
+  for (const w of envelope.warnings) {
+    process.stderr.write(`warn: ${w}\n`);
+  }
+}
+
+function buildCtx(opts: GlobalOpts): EngineContext {
+  return {
+    cwd: opts.cwd ?? process.cwd(),
+    dryRun: Boolean(opts.dryRun),
+    yes: Boolean(opts.yes),
+    nonInteractive: Boolean(opts.nonInteractive || !process.stdout.isTTY),
+    openBrowser: !opts.nonInteractive && Boolean(process.stdout.isTTY),
+    onEvent: opts.ndjson
+      ? (evt) => {
+          process.stdout.write(JSON.stringify(evt) + '\n');
+        }
+      : opts.verbose
+        ? (evt) => {
+            process.stderr.write(`[${evt.event}] ${evt.step ?? ''} ${evt.message ?? ''}\n`);
+          }
+        : undefined
+  };
+}
+
+async function writeAndExit(stream: NodeJS.WriteStream, text: string, code: ExitCode): Promise<never> {
+  await new Promise<void>((resolve) => {
+    stream.write(text, () => resolve());
+  });
+  process.exit(code);
+}
+
+async function finish(outcome: CommandOutcome, opts: GlobalOpts): Promise<never> {
+  if (opts.ndjson) {
+    const line =
+      JSON.stringify({
+        event: 'run.done',
+        ts: new Date().toISOString(),
+        run_id: outcome.envelope.run_id,
+        data: outcome.envelope
+      }) + '\n';
+    return writeAndExit(process.stdout, line, outcome.exitCode as ExitCode);
+  }
+  if (shouldUseJson(opts)) {
+    const json = JSON.stringify(outcome.envelope, null, 2) + '\n';
+    return writeAndExit(process.stdout, json, outcome.exitCode as ExitCode);
+  }
+  printHuman(outcome.envelope);
+  process.exit(outcome.exitCode as ExitCode);
+}
+
+const program = new Command();
+program
+  .name('okship')
+  .description('Agent-native SaaS launch control plane. AI runs; humans approve.')
+  .version(CLI_VERSION)
+  .option('--json', 'Force structured JSON envelope output')
+  .option('--ndjson', 'Stream newline-delimited JSON progress events')
+  .option('--non-interactive', 'Never prompt or auto-open a browser')
+  .option('--dry-run', 'Preview changes without mutating external resources')
+  .option('--yes', 'Skip risk=low confirmation gates only')
+  .option('--cwd <dir>', 'Working directory override')
+  .option('--verbose', 'Write diagnostics to stderr');
+
+const g = () => program.opts<GlobalOpts>();
+
+program
+  .command('init <slug>')
+  .description('Scaffold a new audit-ready project with AGENTS.md, SKILL.md, llms.txt, and legal pages.')
+  .option('--template <name>', 'Starter template (default: next-saas)', 'next-saas')
+  .option('--brand <name>', 'Human-readable brand name')
+  .option('--domain <domain>', 'Intended production domain')
+  .action(async (slug, cmdOpts) => {
+    const opts = g();
+    await finish(await cmdInit(buildCtx(opts), { slug, ...cmdOpts }), opts);
+  });
+
+program
+  .command('add <module>')
+  .description('Add modular SaaS capability (ui, db, auth, billing, email, blog). Free during beta.')
+  .option('--provider <name>', 'For billing: stripe | paddle | creem', 'stripe')
+  .action(async (mod, cmdOpts) => {
+    const opts = g();
+    await finish(await cmdAdd(buildCtx(opts), { module: mod, provider: cmdOpts.provider }), opts);
+  });
+
+program
+  .command('doctor')
+  .description('Check runtime, workspace hygiene, credential presence, and live health.')
+  .option('--url <url>', 'Optional live URL to health-check')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(await cmdDoctor(buildCtx(opts), { url: cmdOpts.url }), opts);
+  });
+
+program
+  .command('plan')
+  .description('Preview steps, remote mutations, human gates, and estimated cost.')
+  .action(async () => {
+    const opts = g();
+    await finish(await cmdPlan(buildCtx(opts)), opts);
+  });
+
+program
+  .command('connect <provider>')
+  .description('Connect github, vercel, or cloudflare via localhost ephemeral gate form.')
+  .option('--no-open', 'Do not auto-open browser')
+  .action(async (provider, cmdOpts) => {
+    const opts = g();
+    const ctx = buildCtx(opts);
+    if (cmdOpts.open === false) ctx.openBrowser = false;
+    await finish(await cmdConnect(ctx, { provider }), opts);
+  });
+
+program
+  .command('deploy')
+  .description('Idempotently deploy to Vercel (and optionally create GitHub repo).')
+  .option('--prod', 'Deploy to production')
+  .option('--skip-github', 'Skip creating a GitHub repo')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(await cmdDeploy(buildCtx(opts), { prod: cmdOpts.prod, skipGithub: cmdOpts.skipGithub }), opts);
+  });
+
+const domainCmd = program.command('domain').description('Manage custom domains');
+domainCmd
+  .command('add <domain>')
+  .description('Attach a custom domain to Vercel and auto-configure Cloudflare DNS if connected.')
+  .action(async (domain) => {
+    const opts = g();
+    await finish(await cmdDomainAdd(buildCtx(opts), { domain }), opts);
+  });
+
+program
+  .command('audit')
+  .description('Run deterministic zero-LLM security, SEO, AI discovery, social, compliance, and perf checks.')
+  .option('--url <url>', 'Public URL to audit')
+  .option('--min-score <n>', 'Fail with exit 12 if score is below n', (v) => Number(v))
+  .option('--fix', 'Auto-create missing local SEO, AI discovery, and compliance files')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(await cmdAudit(buildCtx(opts), { url: cmdOpts.url, minScore: cmdOpts.minScore, fix: cmdOpts.fix }), opts);
+  });
+
+program
+  .command('launch')
+  .description('Submit URLs to IndexNow and generate launch copy pack.')
+  .option('--url <url>', 'Public base URL')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(await cmdLaunch(buildCtx(opts), { url: cmdOpts.url }), opts);
+  });
+
+program
+  .command('gates')
+  .description('List recorded gates for this project.')
+  .action(async () => {
+    const opts = g();
+    await finish(await cmdGates(buildCtx(opts)), opts);
+  });
+
+program
+  .command('wait <gate_id>')
+  .description('Block until a human resolves the specified gate.')
+  .option('--timeout <seconds>', 'Timeout in seconds', (v) => Number(v), 900)
+  .action(async (gateId, cmdOpts) => {
+    const opts = g();
+    await finish(await cmdWait(buildCtx(opts), { gateId, timeoutSeconds: cmdOpts.timeout }), opts);
+  });
+
+program
+  .command('resume')
+  .description('Resume the paused command stored in .okship/state.json.')
+  .action(async () => {
+    const opts = g();
+    await finish(await cmdResume(buildCtx(opts)), opts);
+  });
+
+program
+  .command('status')
+  .description('Show current project state, pending gates, and entitlements.')
+  .action(async () => {
+    const opts = g();
+    await finish(await cmdStatus(buildCtx(opts)), opts);
+  });
+
+program
+  .command('schema [command]')
+  .description('Self-describe commands, JSON Schemas, exit codes, and error registry.')
+  .action(async (command) => {
+    const opts = g();
+    await finish(await cmdSchema(buildCtx(opts), { command }), opts);
+  });
+
+program
+  .command('explain <code>')
+  .description('Explain an error code or exit code with concrete fix instructions.')
+  .action(async (code) => {
+    const opts = g();
+    await finish(await cmdExplain(buildCtx(opts), { code }), opts);
+  });
+
+program
+  .command('login')
+  .description('Optional RFC 8628 device sign-in to okship.vyrakit.com for phone approvals.')
+  .option('--cloud-url <url>', 'Override okship cloud base URL')
+  .option('--poll <device_code>', 'Poll an existing device authorization code until approved')
+  .option('--timeout <seconds>', 'Polling timeout in seconds', (v) => Number(v), 300)
+  .action(async (cmdOpts) => {
+    const opts = g();
+    const ctx = buildCtx(opts);
+    if (cmdOpts.cloudUrl) ctx.cloudUrl = cmdOpts.cloudUrl;
+    await finish(await cmdLogin(ctx, { poll: cmdOpts.poll, timeoutSeconds: cmdOpts.timeout }), opts);
+  });
+
+program
+  .command('billing')
+  .description('Show current plan, features, and limits.')
+  .action(async () => {
+    const opts = g();
+    await finish(await cmdBilling(buildCtx(opts)), opts);
+  });
+
+program
+  .command('mcp')
+  .description('Start okship as a stdio MCP server.')
+  .action(async () => {
+    const opts = g();
+    await runStdioMcpServer(buildCtx(opts));
+  });
+
+program.parseAsync(process.argv).catch((err) => {
+  process.stderr.write(`${(err as Error).message}\n`);
+  process.exit(1);
+});

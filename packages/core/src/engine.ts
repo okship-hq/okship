@@ -1,0 +1,1389 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import {
+  COMMAND_SPECS,
+  ERROR_CODE_LIST,
+  EXIT_CODES,
+  EXIT_CODE_TABLE,
+  FREE_ENTITLEMENT,
+  buildAllJsonSchemas,
+  failedEnvelope,
+  getErrorDef,
+  makeRunId,
+  needsHumanEnvelope,
+  okEnvelope,
+  type Envelope,
+  type ExitCode,
+  type Gate,
+  type NdjsonEvent
+} from '@okship/protocol';
+import { SsrfBlockedError, runAudit } from './audit.js';
+import {
+  readLocalGateRecord,
+  spawnDetachedLocalGate,
+  type LocalGateRecord
+} from './local-gate.js';
+import {
+  ProviderError,
+  createCloudflareAdapter,
+  createGitHubAdapter,
+  createVercelAdapter,
+  safeGitCommitAndPush,
+  submitIndexNow
+} from './providers.js';
+import { createSecretStore, type SecretKey, type SecretStore } from './secrets.js';
+import {
+  createInitialState,
+  ensureGitignoreEntry,
+  readLatestAudit,
+  readState,
+  saveLatestAudit,
+  upsertGateRef,
+  writeState
+} from './state.js';
+import {
+  AVAILABLE_MODULES,
+  applyAuditAutofix,
+  installModule,
+  type ModuleName
+} from './modules.js';
+import { copyTemplateInterpolated, resolveSkillDir, resolveTemplateDir } from './templates.js';
+import { isValidDomain, isValidHttpUrl, isValidSlug } from './validation.js';
+
+export interface EngineContext {
+  cwd: string;
+  dryRun?: boolean;
+  yes?: boolean;
+  nonInteractive?: boolean;
+  openBrowser?: boolean;
+  cloudUrl?: string;
+  fetchImpl?: typeof fetch;
+  secretStore?: SecretStore;
+  allowPrivateNetwork?: boolean;
+  onEvent?: (event: NdjsonEvent) => void;
+  gateLauncher?: (opts: Parameters<typeof spawnDetachedLocalGate>[0]) => Promise<Gate>;
+}
+
+export interface CommandOutcome {
+  envelope: Envelope;
+  exitCode: ExitCode;
+}
+
+function emit(ctx: EngineContext, runId: string, event: NdjsonEvent['event'], extra?: Partial<NdjsonEvent>) {
+  ctx.onEvent?.({
+    event,
+    ts: new Date().toISOString(),
+    run_id: runId,
+    ...extra
+  });
+}
+
+function checkCmdVersion(cmd: string, args: string[]): string | null {
+  try {
+    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+export function getDefaultCloudUrl(ctx: EngineContext): string {
+  const store = ctx.secretStore ?? createSecretStore();
+  return (
+    ctx.cloudUrl ||
+    process.env.OKSHIP_CLOUD_URL ||
+    store.get('okship_cloud_url') ||
+    'https://okship.vyrakit.com'
+  ).replace(/\/$/, '');
+}
+
+async function createGate(
+  ctx: EngineContext,
+  opts: Parameters<typeof spawnDetachedLocalGate>[0]
+): Promise<Gate> {
+  if (ctx.gateLauncher) return ctx.gateLauncher(opts);
+  const store = ctx.secretStore ?? createSecretStore();
+  const cloudToken = store.get('okship_cloud');
+  const shouldTryCloud = opts.type !== 'auth' && Boolean(cloudToken);
+
+  if (shouldTryCloud && cloudToken) {
+    const cloudBase = getDefaultCloudUrl(ctx);
+    const fetchImpl = ctx.fetchImpl ?? fetch;
+    try {
+      const res = await fetchImpl(`${cloudBase}/api/v1/gates`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${cloudToken}`
+        },
+        body: JSON.stringify({
+          type: opts.type,
+          provider: opts.provider,
+          title: opts.title,
+          reason: opts.reason,
+          risk: opts.risk,
+          metadata: { action: opts.action, ...opts.metadata }
+        })
+      });
+      if (res.ok) {
+        const cloudGate = (await res.json()) as Gate;
+        return cloudGate;
+      }
+    } catch {
+      // fall through cleanly to localhost gate
+    }
+  }
+
+  return spawnDetachedLocalGate({
+    ...opts,
+    openBrowser: ctx.openBrowser && !ctx.nonInteractive
+  });
+}
+
+export async function cmdInit(
+  ctx: EngineContext,
+  args: { slug: string; template?: string; brand?: string; domain?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'init', runId, startedAt, dryRun: ctx.dryRun };
+
+  if (!isValidSlug(args.slug)) {
+    return failedEnvelope(
+      'E_INPUT_INVALID_SLUG',
+      `Invalid slug "${args.slug}".`,
+      baseOpts
+    );
+  }
+  if (args.domain && !isValidDomain(args.domain)) {
+    return failedEnvelope(
+      'E_INPUT_INVALID_DOMAIN',
+      `Invalid domain "${args.domain}".`,
+      baseOpts
+    );
+  }
+
+  const targetDir = path.basename(ctx.cwd) === args.slug ? ctx.cwd : path.join(ctx.cwd, args.slug);
+  if (readState(targetDir)) {
+    return failedEnvelope(
+      'E_PROJECT_ALREADY_EXISTS',
+      `Directory ${targetDir} already has .okship/state.json.`,
+      baseOpts
+    );
+  }
+
+  const templateName = args.template ?? 'next-saas';
+  const brand = args.brand ?? args.slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const domain = args.domain ?? `${args.slug}.example.com`;
+  const indexnowKey = crypto.randomBytes(16).toString('hex');
+
+  if (ctx.dryRun) {
+    return okEnvelope(
+      {
+        target_dir: targetDir,
+        slug: args.slug,
+        brand,
+        template: templateName,
+        domain,
+        planned_files: ['AGENTS.md', '.agents/skills/okship/SKILL.md', 'public/llms.txt', 'public/robots.txt', 'src/app/privacy/page.tsx', 'src/app/terms/page.tsx', 'src/app/refund/page.tsx', '.okship/state.json']
+      },
+      {
+        ...baseOpts,
+        next: [{ cmd: `okship init ${args.slug} --json`, why: 'Create the project files.', auto: true }]
+      }
+    );
+  }
+
+  emit(ctx, runId, 'step.start', { step: 'init', message: `Scaffolding ${args.slug}` });
+  const tplDir = resolveTemplateDir(templateName);
+  const createdFiles = copyTemplateInterpolated(tplDir, targetDir, {
+    slug: args.slug,
+    brand,
+    domain,
+    indexnow_key: indexnowKey
+  });
+
+  // Add IndexNow key file
+  const keyFile = path.join(targetDir, 'public', `${indexnowKey}.txt`);
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+  fs.writeFileSync(keyFile, indexnowKey, 'utf8');
+  createdFiles.push(keyFile);
+
+  // Copy Agent Skill into .agents/skills/okship/
+  try {
+    const skillSrc = resolveSkillDir();
+    const skillDest = path.join(targetDir, '.agents', 'skills', 'okship');
+    copyTemplateInterpolated(skillSrc, skillDest, { slug: args.slug, brand, domain });
+  } catch {
+    // Non-fatal if skill bundle omitted
+  }
+
+  ensureGitignoreEntry(targetDir, '.okship/');
+  const state = createInitialState({
+    project: args.slug,
+    brand,
+    template: templateName,
+    domain: args.domain ?? null,
+    indexnowKey
+  });
+  state.last_run_id = runId;
+  writeState(targetDir, state);
+
+  emit(ctx, runId, 'step.done', { step: 'init', message: `Created ${createdFiles.length} files` });
+  return okEnvelope(
+    {
+      project: args.slug,
+      brand,
+      template: templateName,
+      target_dir: targetDir,
+      files_created: createdFiles.length,
+      indexnow_key_file: `public/${indexnowKey}.txt`,
+      state_file: path.join(targetDir, '.okship', 'state.json')
+    },
+    {
+      ...baseOpts,
+      next: [
+        { cmd: `okship doctor --cwd "${targetDir}" --json`, why: 'Check environment and credential status.', auto: true },
+        { cmd: `okship plan --cwd "${targetDir}" --json`, why: 'Preview deployment steps and human gates.', auto: true }
+      ]
+    }
+  );
+}
+
+export async function cmdDoctor(
+  ctx: EngineContext,
+  args?: { url?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'doctor', runId, startedAt, dryRun: ctx.dryRun };
+  const store = ctx.secretStore ?? createSecretStore();
+  const state = readState(ctx.cwd);
+
+  const nodeMajor = Number(process.versions.node.split('.')[0] ?? 0);
+  const gitVer = checkCmdVersion('git', ['--version']);
+  const checks: { id: string; pass: boolean; detail: string; fix?: string }[] = [
+    {
+      id: 'runtime.node',
+      pass: nodeMajor >= 20,
+      detail: `Node ${process.version}`,
+      fix: nodeMajor >= 20 ? undefined : 'Install Node.js 20 or newer.'
+    },
+    {
+      id: 'runtime.git',
+      pass: Boolean(gitVer),
+      detail: gitVer ?? 'git not found',
+      fix: gitVer ? undefined : 'Install git.'
+    },
+    {
+      id: 'project.state',
+      pass: Boolean(state),
+      detail: state ? `Initialized project "${state.project}"` : 'No .okship/state.json in cwd',
+      fix: state ? undefined : 'Run okship init <slug> --json.'
+    },
+    {
+      id: 'secrets.backend',
+      pass: true,
+      detail: `Keychain backend: ${store.backend()}`
+    },
+    {
+      id: 'cred.vercel',
+      pass: store.has('vercel'),
+      detail: store.has('vercel') ? 'present (value hidden)' : 'not connected',
+      fix: store.has('vercel') ? undefined : 'Run okship connect vercel --json.'
+    },
+    {
+      id: 'cred.github',
+      pass: store.has('github'),
+      detail: store.has('github') ? 'present (value hidden)' : 'not connected (optional)',
+      fix: store.has('github') ? undefined : 'Run okship connect github --json if you want auto-repo creation.'
+    },
+    {
+      id: 'cred.cloudflare',
+      pass: store.has('cloudflare'),
+      detail: store.has('cloudflare') ? 'present (value hidden)' : 'not connected (optional)'
+    }
+  ];
+
+  // Live health check only when --url is explicitly passed or the project has actually been deployed
+  const isDeployed = Boolean(state?.steps.deploy === 'done' || state?.resources.vercel_url);
+  const targetUrl =
+    args?.url ??
+    (isDeployed
+      ? state?.resources.vercel_url ?? (state?.resources.domain ? `https://${state.resources.domain}` : undefined)
+      : undefined);
+  if (targetUrl && isValidHttpUrl(targetUrl)) {
+    const healthUrl = `${targetUrl.replace(/\/$/, '')}/api/health`;
+    try {
+      const fetchImpl = ctx.fetchImpl ?? fetch;
+      const res = await fetchImpl(healthUrl, { method: 'GET' });
+      checks.push({
+        id: 'live.health',
+        pass: res.ok,
+        detail: `${healthUrl} -> HTTP ${res.status}`,
+        fix: res.ok ? undefined : 'Check deployment logs on Vercel.'
+      });
+    } catch (err) {
+      checks.push({
+        id: 'live.health',
+        pass: false,
+        detail: `${healthUrl} unreachable: ${(err as Error).message}`,
+        fix: 'Verify the deployment URL is live.'
+      });
+    }
+  }
+
+  const requiredIds = new Set(['runtime.node', 'runtime.git']);
+  const ready = checks.filter((c) => requiredIds.has(c.id)).every((c) => c.pass);
+  const warnings = checks
+    .filter((c) => !c.pass && !requiredIds.has(c.id))
+    .map((c) => `${c.id}: ${c.detail}`);
+
+  return okEnvelope(
+    {
+      ready,
+      secret_backend: store.backend(),
+      credentials: {
+        vercel: store.has('vercel'),
+        github: store.has('github'),
+        cloudflare: store.has('cloudflare'),
+        okship_cloud: store.has('okship_cloud')
+      },
+      checks
+    },
+    {
+      ...baseOpts,
+      warnings,
+      next: !store.has('vercel')
+        ? [{ cmd: 'okship connect vercel --json', why: 'Connect Vercel before deploying.', auto: true }]
+        : state
+          ? [{ cmd: 'okship plan --json', why: 'Preview deployment plan.', auto: true }]
+          : []
+    }
+  );
+}
+
+export async function cmdPlan(ctx: EngineContext): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'plan', runId, startedAt, dryRun: true };
+  const state = readState(ctx.cwd);
+  if (!state) {
+    return failedEnvelope('E_PROJECT_NOT_INITIALIZED', 'No .okship/state.json found.', baseOpts);
+  }
+  const store = ctx.secretStore ?? createSecretStore();
+
+  const steps = [
+    {
+      step: 'init',
+      status: state.steps.init ?? 'pending',
+      mutates_remote: false,
+      gate: null,
+      cost_usd: 0
+    },
+    {
+      step: 'connect.vercel',
+      status: store.has('vercel') ? 'done' : 'pending',
+      mutates_remote: false,
+      gate: store.has('vercel') ? null : 'auth',
+      cost_usd: 0
+    },
+    {
+      step: 'connect.github',
+      status: store.has('github') ? 'done' : 'pending',
+      mutates_remote: false,
+      gate: store.has('github') ? null : 'auth (optional)',
+      cost_usd: 0
+    },
+    {
+      step: 'deploy',
+      status: state.steps.deploy ?? 'pending',
+      mutates_remote: true,
+      gate: 'confirm (on first prod deploy)',
+      cost_usd: 0
+    },
+    {
+      step: 'domain',
+      status: state.resources.domain ? state.steps.domain ?? 'pending' : 'skipped',
+      mutates_remote: Boolean(state.resources.domain),
+      gate: state.resources.domain ? 'confirm / input (DNS)' : null,
+      cost_usd: 0
+    },
+    {
+      step: 'audit',
+      status: state.steps.audit ?? 'pending',
+      mutates_remote: false,
+      gate: null,
+      cost_usd: 0
+    },
+    {
+      step: 'launch',
+      status: state.steps.launch ?? 'pending',
+      mutates_remote: true,
+      gate: null,
+      cost_usd: 0
+    }
+  ];
+
+  return okEnvelope(
+    {
+      project: state.project,
+      plan: 'free',
+      estimated_cost_usd: 0,
+      steps,
+      resources: state.resources
+    },
+    {
+      ...baseOpts,
+      next: !store.has('vercel')
+        ? [{ cmd: 'okship connect vercel --json', why: 'Authorize Vercel via local gate.', auto: true }]
+        : [{ cmd: 'okship deploy --prod --json', why: 'Deploy the project to Vercel.', auto: false }]
+    }
+  );
+}
+
+export async function cmdConnect(
+  ctx: EngineContext,
+  args: { provider: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'connect', runId, startedAt, dryRun: ctx.dryRun };
+  const provider = args.provider.toLowerCase();
+
+  if (!['github', 'vercel', 'cloudflare'].includes(provider)) {
+    return failedEnvelope(
+      'E_INPUT_UNKNOWN_PROVIDER',
+      `Unsupported provider "${args.provider}".`,
+      baseOpts
+    );
+  }
+
+  const store = ctx.secretStore ?? createSecretStore();
+  if (store.has(provider as SecretKey)) {
+    return okEnvelope(
+      {
+        provider,
+        connected: true,
+        backend: store.backend(),
+        note: 'Credential already present (value hidden).'
+      },
+      {
+        ...baseOpts,
+        next: [{ cmd: 'okship doctor --json', why: 'Verify environment readiness.', auto: true }]
+      }
+    );
+  }
+
+  if (ctx.dryRun) {
+    return okEnvelope(
+      {
+        provider,
+        connected: false,
+        planned_gate: 'auth',
+        description: `Would open localhost ephemeral form to store ${provider} token in ${store.backend()}.`
+      },
+      baseOpts
+    );
+  }
+
+  const gate = await createGate(ctx, {
+    cwd: ctx.cwd,
+    type: 'auth',
+    provider,
+    title: `Connect your ${provider} account`,
+    reason: `okship needs a scoped ${provider} token. It is captured on 127.0.0.1 and stored straight in your OS keychain — never in AI chat or cloud storage.`,
+    risk: 'medium',
+    secretKey: provider as SecretKey,
+    action: `connect.${provider}`
+  });
+
+  const state = readState(ctx.cwd);
+  if (state) {
+    const nextState = upsertGateRef(state, {
+      id: gate.id,
+      type: gate.type,
+      provider: gate.provider,
+      status: 'pending',
+      action: `connect.${provider}`,
+      url: gate.url,
+      cloud_url: gate.cloud_url,
+      expires_at: gate.expires_at,
+      updated_at: new Date().toISOString()
+    });
+    nextState.pending_resume = { command: 'doctor', args: {} };
+    nextState.last_run_id = runId;
+    writeState(ctx.cwd, nextState);
+  }
+
+  emit(ctx, runId, 'gate.opened', { step: `connect.${provider}`, data: { gate_id: gate.id, url: gate.url } });
+  return needsHumanEnvelope(gate, baseOpts, { provider, backend: store.backend() });
+}
+
+function loadEnvFile(filePath: string): Record<string, string> {
+  if (!fs.existsSync(filePath)) return {};
+  const out: Record<string, string> = {};
+  for (const rawLine of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || !line.includes('=')) continue;
+    const eq = line.indexOf('=');
+    const key = line.slice(0, eq).trim();
+    const val = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
+export async function cmdAdd(
+  ctx: EngineContext,
+  args: { module: string; provider?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'add', runId, startedAt, dryRun: ctx.dryRun };
+  const mod = args.module.trim().toLowerCase() as ModuleName;
+
+  if (!AVAILABLE_MODULES.includes(mod)) {
+    return failedEnvelope(
+      'E_INPUT_INVALID_SLUG',
+      `Unknown module "${args.module}". Available: ${AVAILABLE_MODULES.join(', ')}.`,
+      { ...baseOpts, fix: `Use one of: ${AVAILABLE_MODULES.join(', ')}.` }
+    );
+  }
+
+  // Billing gate hook (disabled during free beta unless OKSHIP_ENFORCE_PRO=1)
+  if (
+    process.env.OKSHIP_ENFORCE_PRO === '1' &&
+    ['billing', 'email', 'blog'].includes(mod)
+  ) {
+    return failedEnvelope(
+      'E_INTERNAL_ERROR',
+      `Module "${mod}" requires a Pro entitlement.`,
+      {
+        ...baseOpts,
+        fix: `Upgrade at ${getDefaultCloudUrl(ctx)}/pricing or run without OKSHIP_ENFORCE_PRO during beta.`
+      }
+    );
+  }
+
+  try {
+    const res = installModule(ctx.cwd, mod, {
+      provider: args.provider,
+      dryRun: ctx.dryRun
+    });
+    return okEnvelope(
+      res as unknown as Record<string, unknown>,
+      {
+        ...baseOpts,
+        next: [
+          ...(Object.keys(res.deps_added).length || Object.keys(res.dev_deps_added).length
+            ? [{ cmd: 'npm install', why: 'Install newly added module dependencies.', auto: true }]
+            : []),
+          { cmd: 'okship status --json', why: 'Inspect updated project steps.', auto: true }
+        ]
+      }
+    );
+  } catch (err) {
+    return failedEnvelope('E_INPUT_INVALID_SLUG', (err as Error).message, baseOpts);
+  }
+}
+
+export async function cmdDeploy(
+  ctx: EngineContext,
+  args?: { prod?: boolean; skipGithub?: boolean; approvedGateId?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'deploy', runId, startedAt, dryRun: ctx.dryRun };
+  const state = readState(ctx.cwd);
+  if (!state) {
+    return failedEnvelope('E_PROJECT_NOT_INITIALIZED', 'No .okship/state.json found.', baseOpts);
+  }
+
+  const store = ctx.secretStore ?? createSecretStore();
+  const vercelToken = store.get('vercel');
+  const githubToken = store.get('github');
+  const isProd = Boolean(args?.prod);
+
+  if (!vercelToken && !ctx.dryRun) {
+    const gate = await createGate(ctx, {
+      cwd: ctx.cwd,
+      type: 'auth',
+      provider: 'vercel',
+      title: 'Connect your Vercel account',
+      reason: 'Deploying requires a Vercel access token stored in your OS keychain.',
+      risk: 'medium',
+      secretKey: 'vercel',
+      action: 'connect.vercel'
+    });
+    const nextState = upsertGateRef(state, {
+      id: gate.id,
+      type: gate.type,
+      provider: gate.provider,
+      status: 'pending',
+      action: 'connect.vercel',
+      url: gate.url,
+      expires_at: gate.expires_at,
+      updated_at: new Date().toISOString()
+    });
+    nextState.pending_resume = { command: 'deploy', args: { prod: isProd, skipGithub: args?.skipGithub } };
+    nextState.last_run_id = runId;
+    writeState(ctx.cwd, nextState);
+    return needsHumanEnvelope(gate, baseOpts, { missing: 'vercel' });
+  }
+
+  if (ctx.dryRun) {
+    return okEnvelope(
+      {
+        project: state.project,
+        target: isProd ? 'production' : 'preview',
+        will_create_github_repo: !args?.skipGithub && !state.resources.github_repo && Boolean(githubToken),
+        will_create_vercel_project: !state.resources.vercel_project_id,
+        estimated_cost_usd: 0
+      },
+      baseOpts
+    );
+  }
+
+  // First production deploy requires human confirmation gate unless approved already
+  const alreadyApproved =
+    (args?.approvedGateId &&
+      state.gates.some(
+        (g) => g.id === args.approvedGateId && g.action === 'deploy.prod' && g.status === 'approved'
+      )) ||
+    state.gates.some((g) => g.action === 'deploy.prod' && g.status === 'approved');
+
+  if (isProd && !alreadyApproved && !state.resources.vercel_url) {
+    const gate = await createGate(ctx, {
+      cwd: ctx.cwd,
+      type: 'confirm',
+      provider: 'vercel',
+      title: `Confirm first production deploy for ${state.project}`,
+      reason: `This will publish "${state.project}" live to Vercel production (${args?.skipGithub || !githubToken ? 'Vercel only' : 'GitHub + Vercel'}).`,
+      risk: 'medium',
+      action: 'deploy.prod',
+      metadata: { project: state.project, target: 'production' }
+    });
+    const nextState = upsertGateRef(state, {
+      id: gate.id,
+      type: gate.type,
+      provider: gate.provider,
+      status: 'pending',
+      action: 'deploy.prod',
+      url: gate.url,
+      cloud_url: gate.cloud_url,
+      expires_at: gate.expires_at,
+      updated_at: new Date().toISOString()
+    });
+    nextState.pending_resume = { command: 'deploy', args: { prod: true, skipGithub: args?.skipGithub } };
+    nextState.last_run_id = runId;
+    writeState(ctx.cwd, nextState);
+    return needsHumanEnvelope(gate, baseOpts, { project: state.project, target: 'production' });
+  }
+
+  const fetchImpl = ctx.fetchImpl ?? fetch;
+  try {
+    let githubRepo = state.resources.github_repo;
+    let gitPushResult: { pushed: boolean; committed?: boolean; error?: string } | null = null;
+    if (!args?.skipGithub && githubToken && !githubRepo) {
+      emit(ctx, runId, 'step.start', { step: 'github.repo', message: `Ensuring GitHub repo ${state.project}` });
+      const gh = createGitHubAdapter(githubToken, fetchImpl);
+      const repo = await gh.ensureRepo(state.project, true);
+      githubRepo = repo.full_name;
+      state.steps['connect.github'] = 'done';
+      emit(ctx, runId, 'step.done', { step: 'github.repo', data: { full_name: githubRepo } });
+    }
+
+    if (!args?.skipGithub && githubToken && githubRepo && !ctx.fetchImpl) {
+      // Only run real git push when not running against a mocked fetchImpl
+      emit(ctx, runId, 'step.start', { step: 'github.push', message: `Pushing to ${githubRepo}` });
+      const pushRes = safeGitCommitAndPush({
+        cwd: ctx.cwd,
+        repoFullName: githubRepo,
+        token: githubToken
+      });
+      gitPushResult = { pushed: pushRes.pushed, committed: pushRes.committed, error: pushRes.error };
+      emit(ctx, runId, pushRes.pushed ? 'step.done' : 'step.failed', {
+        step: 'github.push',
+        message: pushRes.pushed ? 'Pushed source cleanly' : pushRes.error
+      });
+    }
+
+    emit(ctx, runId, 'step.start', { step: 'vercel.deploy', message: `Deploying ${state.project}` });
+    const vercel = createVercelAdapter(vercelToken!, fetchImpl);
+    const project = await vercel.ensureProject(state.project);
+
+    // Sync .env.local keys to Vercel encrypted env vars (never logs or returns values)
+    let envKeysSynced: string[] = [];
+    const envVars = loadEnvFile(path.join(ctx.cwd, '.env.local'));
+    if (Object.keys(envVars).length > 0 && typeof vercel.syncEnvVars === 'function') {
+      try {
+        const synced = await vercel.syncEnvVars(project.id, envVars, isProd ? ['production', 'preview'] : ['preview']);
+        envKeysSynced = synced.synced;
+      } catch {
+        // Non-fatal; report empty synced list
+      }
+    }
+
+    const deployment = await vercel.createDeployment({
+      projectName: project.name,
+      cwd: ctx.cwd,
+      target: isProd ? 'production' : 'preview'
+    });
+
+    state.steps['connect.vercel'] = 'done';
+    state.steps.deploy = 'done';
+    state.resources.github_repo = githubRepo;
+    state.resources.vercel_project_id = project.id;
+    state.resources.vercel_url = deployment.url;
+    state.pending_resume = null;
+    state.last_run_id = runId;
+    writeState(ctx.cwd, state);
+
+    emit(ctx, runId, 'step.done', { step: 'vercel.deploy', data: { url: deployment.url } });
+    return okEnvelope(
+      {
+        project: state.project,
+        target: isProd ? 'production' : 'preview',
+        github_repo: githubRepo,
+        git_push: gitPushResult,
+        vercel_project_id: project.id,
+        deployment_id: deployment.id,
+        url: deployment.url,
+        ready_state: deployment.readyState,
+        env_keys_synced: envKeysSynced
+      },
+      {
+        ...baseOpts,
+        next: [
+          { cmd: `okship audit --url "${deployment.url}" --json`, why: 'Verify security, SEO, AI discoverability, and compliance.', auto: true },
+          ...(state.resources.domain
+            ? [{ cmd: `okship domain add ${state.resources.domain} --json`, why: 'Attach custom domain.', auto: false }]
+            : [])
+        ]
+      }
+    );
+  } catch (err) {
+    if (err instanceof ProviderError) {
+      return failedEnvelope(
+        err.retryable ? 'E_PROVIDER_UNAVAILABLE' : 'E_PROVIDER_REJECTED',
+        err.message,
+        {
+          ...baseOpts,
+          provider_message: err.message,
+          retry_after_s: err.retryable ? 30 : undefined
+        }
+      );
+    }
+    return failedEnvelope('E_INTERNAL_ERROR', (err as Error).message, baseOpts);
+  }
+}
+
+export async function cmdDomainAdd(
+  ctx: EngineContext,
+  args: { domain: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'domain add', runId, startedAt, dryRun: ctx.dryRun };
+  const domain = args.domain.trim().toLowerCase();
+
+  if (!isValidDomain(domain)) {
+    return failedEnvelope('E_INPUT_INVALID_DOMAIN', `Invalid domain "${args.domain}".`, baseOpts);
+  }
+  const state = readState(ctx.cwd);
+  if (!state) {
+    return failedEnvelope('E_PROJECT_NOT_INITIALIZED', 'No .okship/state.json found.', baseOpts);
+  }
+
+  const isApex = domain.split('.').length === 2;
+  const dnsInstructions = isApex
+    ? [{ type: 'A' as const, name: '@', value: '76.76.21.21' }]
+    : [{ type: 'CNAME' as const, name: domain.split('.')[0]!, value: 'cname.vercel-dns.com' }];
+
+  if (ctx.dryRun) {
+    return okEnvelope(
+      { domain, dns_records: dnsInstructions, project: state.project },
+      baseOpts
+    );
+  }
+
+  const store = ctx.secretStore ?? createSecretStore();
+  const vercelToken = store.get('vercel');
+  if (!vercelToken) {
+    const gate = await createGate(ctx, {
+      cwd: ctx.cwd,
+      type: 'auth',
+      provider: 'vercel',
+      title: 'Connect your Vercel account',
+      reason: 'Attaching a custom domain requires Vercel credentials.',
+      risk: 'medium',
+      secretKey: 'vercel',
+      action: 'connect.vercel'
+    });
+    const nextState = upsertGateRef(state, {
+      id: gate.id,
+      type: gate.type,
+      provider: gate.provider,
+      status: 'pending',
+      action: 'connect.vercel',
+      url: gate.url,
+      expires_at: gate.expires_at,
+      updated_at: new Date().toISOString()
+    });
+    nextState.pending_resume = { command: 'domain add', args: { domain } };
+    writeState(ctx.cwd, nextState);
+    return needsHumanEnvelope(gate, baseOpts);
+  }
+
+  const fetchImpl = ctx.fetchImpl ?? fetch;
+  try {
+    const vercel = createVercelAdapter(vercelToken, fetchImpl);
+    const projectRef = state.resources.vercel_project_id ?? state.project;
+    const attached = await vercel.attachDomain(projectRef, domain);
+
+    let dnsConfigured = false;
+    const cfToken = store.get('cloudflare');
+    if (cfToken) {
+      const cf = createCloudflareAdapter(cfToken, fetchImpl);
+      const zone = await cf.findZone(domain);
+      if (zone) {
+        for (const rec of dnsInstructions) {
+          await cf.upsertDnsRecord(zone.id, {
+            type: rec.type,
+            name: rec.name === '@' ? zone.name : domain,
+            content: rec.value,
+            proxied: false
+          });
+        }
+        dnsConfigured = true;
+      }
+    }
+
+    state.resources.domain = domain;
+    state.steps.domain = attached.verified || dnsConfigured ? 'done' : 'pending';
+    state.pending_resume = null;
+    writeState(ctx.cwd, state);
+
+    return okEnvelope(
+      {
+        domain,
+        verified: attached.verified,
+        dns_auto_configured: dnsConfigured,
+        dns_records: dnsInstructions
+      },
+      {
+        ...baseOpts,
+        next: [
+          { cmd: `okship audit --url "https://${domain}" --json`, why: 'Verify HTTPS, SEO, AI discoverability, and compliance.', auto: true }
+        ]
+      }
+    );
+  } catch (err) {
+    if (err instanceof ProviderError) {
+      return failedEnvelope(
+        err.retryable ? 'E_PROVIDER_UNAVAILABLE' : 'E_PROVIDER_REJECTED',
+        err.message,
+        { ...baseOpts, provider_message: err.message }
+      );
+    }
+    return failedEnvelope('E_INTERNAL_ERROR', (err as Error).message, baseOpts);
+  }
+}
+
+export async function cmdAudit(
+  ctx: EngineContext,
+  args?: { url?: string; minScore?: number; fix?: boolean }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'audit', runId, startedAt, dryRun: ctx.dryRun };
+  const state = readState(ctx.cwd);
+  const autofixedFiles = args?.fix && !ctx.dryRun ? applyAuditAutofix(ctx.cwd) : [];
+  const targetUrl =
+    args?.url ??
+    (state?.resources.domain ? `https://${state.resources.domain}` : undefined) ??
+    state?.resources.vercel_url;
+
+  if (!targetUrl && autofixedFiles.length > 0) {
+    return okEnvelope(
+      { autofixed_files: autofixedFiles, note: 'Applied local audit fixes. Pass --url after deploy to score live site.' },
+      baseOpts
+    );
+  }
+  if (!targetUrl) {
+    return failedEnvelope(
+      'E_INPUT_INVALID_URL',
+      'No URL provided and no deployed URL found in .okship/state.json.',
+      {
+        ...baseOpts,
+        fix: 'Pass --url https://your-site.com or run okship deploy first.'
+      }
+    );
+  }
+  if (!isValidHttpUrl(targetUrl)) {
+    return failedEnvelope('E_INPUT_INVALID_URL', `Invalid URL "${targetUrl}".`, baseOpts);
+  }
+
+  try {
+    emit(ctx, runId, 'step.start', { step: 'audit', message: `Auditing ${targetUrl}` });
+    const result = await runAudit(targetUrl, {
+      fetchImpl: ctx.fetchImpl,
+      allowPrivateNetwork: ctx.allowPrivateNetwork
+    });
+    if (state) {
+      saveLatestAudit(ctx.cwd, result);
+      state.steps.audit = 'done';
+      state.last_run_id = runId;
+      writeState(ctx.cwd, state);
+    }
+    emit(ctx, runId, 'step.done', { step: 'audit', data: { score: result.score, grade: result.grade } });
+
+    if (typeof args?.minScore === 'number' && result.score < args.minScore) {
+      return failedEnvelope(
+        'E_AUDIT_FAILED',
+        `Score ${result.score}/100 is below required minimum ${args.minScore}.`,
+        { ...baseOpts, data: result as unknown as Record<string, unknown> }
+      );
+    }
+
+    return okEnvelope(result as unknown as Record<string, unknown>, {
+      ...baseOpts,
+      next: result.score < 90
+        ? [{ cmd: 'okship explain E_AUDIT_FAILED --json', why: 'Inspect remediation guidance for failing checks.', auto: true }]
+        : [{ cmd: `okship launch --url "${targetUrl}" --json`, why: 'Submit sitemap to IndexNow and generate launch kit.', auto: false }]
+    });
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) {
+      return failedEnvelope('E_AUDIT_SSRF_BLOCKED', err.message, baseOpts);
+    }
+    return failedEnvelope('E_AUDIT_FETCH_FAILED', (err as Error).message, baseOpts);
+  }
+}
+
+export async function cmdLaunch(
+  ctx: EngineContext,
+  args?: { url?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'launch', runId, startedAt, dryRun: ctx.dryRun };
+  const state = readState(ctx.cwd);
+  const rawUrl =
+    args?.url ??
+    (state?.resources.domain ? `https://${state.resources.domain}` : undefined) ??
+    state?.resources.vercel_url;
+
+  if (!rawUrl || !isValidHttpUrl(rawUrl)) {
+    return failedEnvelope(
+      'E_INPUT_INVALID_URL',
+      'Pass --url https://your-domain.com to run launch.',
+      baseOpts
+    );
+  }
+  const u = new URL(rawUrl);
+  const host = u.hostname;
+  const origin = u.origin;
+  const brand = state?.brand ?? host;
+  const urls = [
+    origin,
+    `${origin}/llms.txt`,
+    `${origin}/privacy`,
+    `${origin}/terms`,
+    `${origin}/refund`
+  ];
+
+  const key = state?.resources.indexnow_key ?? crypto.randomBytes(16).toString('hex');
+  let indexnow: { submitted: boolean; status?: number; accepted?: boolean } = {
+    submitted: false
+  };
+
+  if (!ctx.dryRun && state?.resources.indexnow_key) {
+    try {
+      const res = await submitIndexNow({
+        host,
+        key,
+        urls,
+        fetchImpl: ctx.fetchImpl
+      });
+      indexnow = { submitted: true, status: res.status, accepted: res.accepted };
+    } catch {
+      indexnow = { submitted: false };
+    }
+  }
+
+  const launchPack = {
+    x_post: `Just shipped ${brand} (${origin}) with okship.\n\nAI handled init → deploy → audit → IndexNow.\nI only clicked approve at the human gates.`,
+    show_hn_title: `Show HN: ${brand}`,
+    show_hn_url: origin,
+    directories: [
+      'https://search.google.com/search-console',
+      'https://www.bing.com/webmasters',
+      'https://www.producthunt.com/posts/new',
+      'https://news.ycombinator.com/submit'
+    ]
+  };
+
+  if (state && !ctx.dryRun) {
+    state.steps.launch = 'done';
+    state.last_run_id = runId;
+    writeState(ctx.cwd, state);
+  }
+
+  return okEnvelope(
+    {
+      url: origin,
+      host,
+      indexnow,
+      submitted_urls: urls,
+      launch_pack: launchPack
+    },
+    baseOpts
+  );
+}
+
+export async function cmdGates(ctx: EngineContext): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const state = readState(ctx.cwd);
+  const gates = (state?.gates ?? []).map((g) => {
+    const localRec = readLocalGateRecord(ctx.cwd, g.id);
+    return localRec ? { ...g, status: localRec.status } : g;
+  });
+  return okEnvelope({ gates }, { command: 'gates', runId, startedAt, dryRun: ctx.dryRun });
+}
+
+export async function cmdWait(
+  ctx: EngineContext,
+  args: { gateId: string; timeoutSeconds?: number }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'wait', runId, startedAt, dryRun: ctx.dryRun };
+  const timeoutMs = (args.timeoutSeconds ?? 900) * 1000;
+  const deadline = Date.now() + timeoutMs;
+
+  const state = readState(ctx.cwd);
+  const stateRef = state?.gates.find((g) => g.id === args.gateId);
+  const localInitial = readLocalGateRecord(ctx.cwd, args.gateId);
+
+  if (!stateRef && !localInitial) {
+    return failedEnvelope('E_GATE_NOT_FOUND', `Gate "${args.gateId}" not found.`, baseOpts);
+  }
+
+  const updateStateGate = (status: LocalGateRecord['status']) => {
+    const cur = readState(ctx.cwd);
+    if (!cur) return;
+    const ref = cur.gates.find((g) => g.id === args.gateId);
+    if (!ref) return;
+    const next = upsertGateRef(cur, {
+      ...ref,
+      status,
+      updated_at: new Date().toISOString()
+    });
+    writeState(ctx.cwd, next);
+  };
+
+  const cloudToken = (ctx.secretStore ?? createSecretStore()).get('okship_cloud');
+  const isCloud = Boolean(stateRef?.cloud_url && cloudToken && !localInitial);
+
+  while (Date.now() < deadline) {
+    if (isCloud) {
+      try {
+        const res = await (ctx.fetchImpl ?? fetch)(
+          `${getDefaultCloudUrl(ctx)}/api/v1/gates/${encodeURIComponent(args.gateId)}`,
+          { headers: { authorization: `Bearer ${cloudToken}` } }
+        );
+        if (res.ok) {
+          const g = (await res.json()) as { status: LocalGateRecord['status']; id: string };
+          if (g.status === 'approved') {
+            updateStateGate('approved');
+            emit(ctx, runId, 'gate.resolved', { data: { gate_id: g.id, status: 'approved' } });
+            return okEnvelope(
+              { gate_id: g.id, status: 'approved', source: 'cloud' },
+              {
+                ...baseOpts,
+                next: [{ cmd: 'okship resume --json', why: 'Resume the paused command.', auto: true }]
+              }
+            );
+          }
+          if (g.status === 'denied') {
+            updateStateGate('denied');
+            return failedEnvelope('E_GATE_DENIED', 'Gate denied by human.', baseOpts);
+          }
+          if (g.status === 'expired') {
+            updateStateGate('expired');
+            return failedEnvelope('E_GATE_EXPIRED', 'Gate expired.', baseOpts);
+          }
+        }
+      } catch {
+        // retry polling
+      }
+    } else {
+      const rec = readLocalGateRecord(ctx.cwd, args.gateId);
+      if (rec) {
+        if (rec.status === 'approved') {
+          updateStateGate('approved');
+          emit(ctx, runId, 'gate.resolved', { data: { gate_id: rec.id, status: 'approved' } });
+          return okEnvelope(
+            {
+              gate_id: rec.id,
+              status: 'approved',
+              provider: rec.provider,
+              source: 'local',
+              input_value: rec.input_value
+            },
+            {
+              ...baseOpts,
+              next: [{ cmd: 'okship resume --json', why: 'Resume the paused command.', auto: true }]
+            }
+          );
+        }
+        if (rec.status === 'denied') {
+          updateStateGate('denied');
+          return failedEnvelope('E_GATE_DENIED', 'Gate denied by human.', baseOpts);
+        }
+        if (rec.status === 'expired' || Date.now() > Date.parse(rec.expires_at)) {
+          updateStateGate('expired');
+          return failedEnvelope('E_GATE_EXPIRED', 'Gate expired.', baseOpts);
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
+  updateStateGate('expired');
+  return failedEnvelope('E_GATE_EXPIRED', `Timed out waiting for gate ${args.gateId}.`, baseOpts);
+}
+
+export async function cmdResume(ctx: EngineContext): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'resume', runId, startedAt, dryRun: ctx.dryRun };
+  const state = readState(ctx.cwd);
+  if (!state) {
+    return failedEnvelope('E_PROJECT_NOT_INITIALIZED', 'No .okship/state.json found.', baseOpts);
+  }
+  const pending = state.pending_resume;
+  if (!pending) {
+    return okEnvelope(
+      { resumed: false, message: 'Nothing to resume.' },
+      {
+        ...baseOpts,
+        next: [{ cmd: 'okship status --json', why: 'Inspect current project status.', auto: true }]
+      }
+    );
+  }
+
+  switch (pending.command) {
+    case 'deploy':
+      return cmdDeploy(ctx, {
+        prod: Boolean(pending.args.prod),
+        skipGithub: Boolean(pending.args.skipGithub)
+      });
+    case 'domain add':
+      return cmdDomainAdd(ctx, { domain: String(pending.args.domain ?? '') });
+    case 'doctor':
+      state.pending_resume = null;
+      writeState(ctx.cwd, state);
+      return cmdDoctor(ctx);
+    default:
+      state.pending_resume = null;
+      writeState(ctx.cwd, state);
+      return okEnvelope({ resumed: false, cleared: pending.command }, baseOpts);
+  }
+}
+
+export async function cmdStatus(ctx: EngineContext): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'status', runId, startedAt, dryRun: ctx.dryRun };
+  const state = readState(ctx.cwd);
+  if (!state) {
+    return failedEnvelope('E_PROJECT_NOT_INITIALIZED', 'No .okship/state.json found.', baseOpts);
+  }
+  const latestAudit = readLatestAudit(ctx.cwd) as { score?: number; grade?: string } | null;
+  const pendingGates = state.gates.filter((g) => g.status === 'pending');
+
+  return okEnvelope(
+    {
+      project: state.project,
+      brand: state.brand,
+      template: state.template,
+      steps: state.steps,
+      resources: state.resources,
+      pending_gates: pendingGates,
+      latest_audit: latestAudit ? { score: latestAudit.score, grade: latestAudit.grade } : null,
+      entitlement: FREE_ENTITLEMENT
+    },
+    baseOpts
+  );
+}
+
+export async function cmdSchema(
+  ctx: EngineContext,
+  args?: { command?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'schema', runId, startedAt, dryRun: ctx.dryRun };
+  const commands = args?.command
+    ? COMMAND_SPECS.filter((c) => c.name === args.command)
+    : COMMAND_SPECS;
+
+  return okEnvelope(
+    {
+      protocol_version: '1',
+      commands,
+      exit_codes: EXIT_CODE_TABLE,
+      error_codes: ERROR_CODE_LIST,
+      schemas: args?.command ? undefined : buildAllJsonSchemas()
+    },
+    baseOpts
+  );
+}
+
+export async function cmdExplain(
+  ctx: EngineContext,
+  args: { code: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'explain', runId, startedAt, dryRun: ctx.dryRun };
+  const code = args.code.trim();
+
+  if (/^\d+$/.test(code)) {
+    const num = Number(code);
+    const entry = EXIT_CODE_TABLE.find((e) => e.code === num);
+    if (!entry) {
+      return failedEnvelope('E_INPUT_UNKNOWN_ERROR', `Unknown exit code: ${code}`, baseOpts);
+    }
+    return okEnvelope({ kind: 'exit_code', ...entry }, baseOpts);
+  }
+
+  const def = getErrorDef(code);
+  if (!def) {
+    return failedEnvelope('E_INPUT_UNKNOWN_ERROR', `Unknown error code: ${code}`, baseOpts);
+  }
+  return okEnvelope({ kind: 'error_code', ...def }, baseOpts);
+}
+
+export async function cmdBilling(ctx: EngineContext): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  return okEnvelope(
+    {
+      entitlement: FREE_ENTITLEMENT,
+      beta: true,
+      waitlist_url: `${getDefaultCloudUrl(ctx)}/pricing`,
+      pricing_json_url: `${getDefaultCloudUrl(ctx)}/pricing.json`
+    },
+    { command: 'billing', runId, startedAt, dryRun: ctx.dryRun }
+  );
+}
+
+export async function cmdLogin(
+  ctx: EngineContext,
+  args?: { poll?: string; timeoutSeconds?: number }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'login', runId, startedAt, dryRun: ctx.dryRun };
+  const cloudBase = getDefaultCloudUrl(ctx);
+  const fetchImpl = ctx.fetchImpl ?? fetch;
+  const store = ctx.secretStore ?? createSecretStore();
+
+  if (args?.poll) {
+    const timeoutMs = (args.timeoutSeconds ?? 300) * 1000;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetchImpl(`${cloudBase}/api/v1/device/token`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ device_code: args.poll })
+        });
+        const data = (await res.json()) as {
+          access_token?: string;
+          device_id?: string;
+          error?: string;
+        };
+        if (res.ok && data.access_token) {
+          store.set('okship_cloud', data.access_token);
+          store.set('okship_cloud_url', cloudBase);
+          return okEnvelope(
+            {
+              logged_in: true,
+              cloud_url: cloudBase,
+              device_id: data.device_id ?? null,
+              backend: store.backend()
+            },
+            {
+              ...baseOpts,
+              next: [{ cmd: 'okship status --json', why: 'Inspect connected project status.', auto: true }]
+            }
+          );
+        }
+        if (data.error === 'access_denied') {
+          return failedEnvelope('E_GATE_DENIED', 'Device authorization was denied.', baseOpts);
+        }
+        if (data.error === 'expired_token') {
+          return failedEnvelope('E_GATE_EXPIRED', 'Device authorization code expired.', baseOpts);
+        }
+      } catch {
+        // transient network error, continue polling
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return failedEnvelope('E_GATE_EXPIRED', 'Timed out waiting for device authorization.', baseOpts);
+  }
+
+  try {
+    const res = await fetchImpl(`${cloudBase}/api/v1/device/code`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ device_name: `${process.platform}-${process.arch}` })
+    });
+    if (!res.ok) {
+      return failedEnvelope(
+        'E_PROVIDER_UNAVAILABLE',
+        `Cloud login endpoint returned HTTP ${res.status}.`,
+        { ...baseOpts, retry_after_s: 30 }
+      );
+    }
+    const data = (await res.json()) as {
+      device_code: string;
+      user_code: string;
+      verification_uri: string;
+      expires_in: number;
+    };
+    const gate: Gate = {
+      id: data.device_code,
+      type: 'auth',
+      provider: 'okship_cloud',
+      title: 'Sign in to okship.vyrakit.com (optional phone approvals & receipts)',
+      reason: `Enter code ${data.user_code} on okship.vyrakit.com to link this CLI device.`,
+      risk: 'low',
+      status: 'pending',
+      cloud_url: data.verification_uri,
+      user_code: data.user_code,
+      expires_at: new Date(Date.now() + data.expires_in * 1000).toISOString(),
+      wait_cmd: `okship login --poll ${data.device_code} --json`,
+      resume_cmd: 'okship status --json',
+      agent_instruction:
+        'Show the verification_uri and user_code to the user verbatim. Do not ask for passwords or cookies.'
+    };
+    return needsHumanEnvelope(gate, baseOpts, {
+      user_code: data.user_code,
+      verification_uri: data.verification_uri
+    });
+  } catch (err) {
+    return failedEnvelope('E_PROVIDER_UNAVAILABLE', (err as Error).message, {
+      ...baseOpts,
+      retry_after_s: 15
+    });
+  }
+}
+
+export { EXIT_CODES };
