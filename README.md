@@ -21,7 +21,7 @@ curl -fsSL https://okship.vyrakit.com/install.sh | sh
 okship init my-app --json
 
 # Or install the standalone tarball directly
-npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.0/okship-0.1.0.tgz
+npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.1/okship-0.1.1.tgz
 
 # Agent Skill (works across Claude Code, Codex, Cursor, Gemini CLI, Antigravity)
 npx skills add okship-hq/okship

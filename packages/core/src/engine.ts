@@ -50,7 +50,7 @@ import {
   type ModuleName
 } from './modules.js';
 import { copyTemplateInterpolated, resolveSkillDir, resolveTemplateDir } from './templates.js';
-import { isValidDomain, isValidHttpUrl, isValidSlug } from './validation.js';
+import { DnsLookupError, isValidDomain, isValidHttpUrl, isValidSlug } from './validation.js';
 
 export interface EngineContext {
   cwd: string;
@@ -98,11 +98,61 @@ export function getDefaultCloudUrl(ctx: EngineContext): string {
   ).replace(/\/$/, '');
 }
 
+async function findReusableLocalGate(
+  ctx: EngineContext,
+  action?: string
+): Promise<Gate | null> {
+  if (!action) return null;
+  const state = readState(ctx.cwd);
+  if (!state) return null;
+  const candidate = state.gates.find(
+    (g) =>
+      g.action === action &&
+      g.status === 'pending' &&
+      Date.parse(g.expires_at) > Date.now()
+  );
+  if (!candidate) return null;
+  const rec = readLocalGateRecord(ctx.cwd, candidate.id);
+  if (!rec || rec.status !== 'pending' || !rec.url) return null;
+  if (Date.parse(rec.expires_at) <= Date.now()) return null;
+  try {
+    const res = await fetch(rec.url, { method: 'GET' });
+    if (!res.ok) return null;
+  } catch {
+    return null;
+  }
+  return {
+    id: rec.id,
+    type: rec.type,
+    provider: rec.provider,
+    title: rec.title,
+    reason: rec.reason,
+    risk: rec.risk,
+    status: 'pending',
+    url: rec.url,
+    expires_at: rec.expires_at,
+    wait_cmd: `okship wait ${rec.id} --json`,
+    resume_cmd: 'okship resume --json',
+    agent_instruction:
+      rec.type === 'auth'
+        ? 'Show gate.url to the user verbatim, then run gate.wait_cmd. Never ask the user to paste tokens or secrets into chat.'
+        : 'Show gate.url and reason to the user verbatim, then run gate.wait_cmd.',
+    metadata: rec.metadata
+  };
+}
+
 async function createGate(
   ctx: EngineContext,
   opts: Parameters<typeof spawnDetachedLocalGate>[0]
 ): Promise<Gate> {
   if (ctx.gateLauncher) return ctx.gateLauncher(opts);
+
+  // Reuse an already-open local gate for the exact same action
+  if (opts.action) {
+    const existing = await findReusableLocalGate(ctx, opts.action);
+    if (existing) return existing;
+  }
+
   const store = ctx.secretStore ?? createSecretStore();
   const cloudToken = store.get('okship_cloud');
   const shouldTryCloud = opts.type !== 'auth' && Boolean(cloudToken);
@@ -143,13 +193,34 @@ async function createGate(
 
 export async function cmdInit(
   ctx: EngineContext,
-  args: { slug: string; template?: string; brand?: string; domain?: string }
+  args: { slug: string; template?: string; brand?: string; domain?: string; adopt?: boolean }
 ): Promise<CommandOutcome> {
   const startedAt = Date.now();
   const runId = makeRunId();
   const baseOpts = { command: 'init', runId, startedAt, dryRun: ctx.dryRun };
 
-  if (!isValidSlug(args.slug)) {
+  // Support adopting an existing project via `okship init .` or `--adopt`
+  const isAdopt = args.slug === '.' || Boolean(args.adopt);
+  let resolvedSlug = args.slug;
+  let targetDir = path.basename(ctx.cwd) === args.slug ? ctx.cwd : path.join(ctx.cwd, args.slug);
+
+  if (isAdopt) {
+    targetDir = args.slug === '.' ? ctx.cwd : path.resolve(ctx.cwd, args.slug);
+    const pkgPath = path.join(targetDir, 'package.json');
+    let pkgName = '';
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { name?: string };
+        pkgName = (pkg.name ?? '').replace(/^@[^/]+\//, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+      } catch {
+        // ignore
+      }
+    }
+    const baseName = path.basename(targetDir).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+    resolvedSlug = pkgName && isValidSlug(pkgName) ? pkgName : baseName && isValidSlug(baseName) ? baseName : 'my-app';
+  }
+
+  if (!isAdopt && !isValidSlug(resolvedSlug)) {
     return failedEnvelope(
       'E_INPUT_INVALID_SLUG',
       `Invalid slug "${args.slug}".`,
@@ -164,7 +235,6 @@ export async function cmdInit(
     );
   }
 
-  const targetDir = path.basename(ctx.cwd) === args.slug ? ctx.cwd : path.join(ctx.cwd, args.slug);
   if (readState(targetDir)) {
     return failedEnvelope(
       'E_PROJECT_ALREADY_EXISTS',
@@ -174,15 +244,75 @@ export async function cmdInit(
   }
 
   const templateName = args.template ?? 'next-saas';
-  const brand = args.brand ?? args.slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  const domain = args.domain ?? `${args.slug}.example.com`;
+  const brand = args.brand ?? resolvedSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const domain = args.domain ?? `${resolvedSlug}.example.com`;
   const indexnowKey = crypto.randomBytes(16).toString('hex');
+
+  if (isAdopt) {
+    if (ctx.dryRun) {
+      return okEnvelope(
+        {
+          mode: 'adopt',
+          target_dir: targetDir,
+          project: resolvedSlug,
+          brand,
+          planned_files: ['.okship/state.json', 'AGENTS.md (if missing)', '.agents/skills/okship/SKILL.md']
+        },
+        baseOpts
+      );
+    }
+    let filesCreated = 0;
+    const agentsPath = path.join(targetDir, 'AGENTS.md');
+    if (!fs.existsSync(agentsPath)) {
+      fs.writeFileSync(
+        agentsPath,
+        `# AGENTS.md — ${brand}\n\nManaged with okship. Run \`okship status --json\`, \`okship doctor --json\`, \`okship audit --fix --json\`, and \`okship deploy --prod --json\`.\n`,
+        'utf8'
+      );
+      filesCreated += 1;
+    }
+    try {
+      const skillSrc = resolveSkillDir();
+      const skillDest = path.join(targetDir, '.agents', 'skills', 'okship');
+      const copied = copyTemplateInterpolated(skillSrc, skillDest, { slug: resolvedSlug, brand, domain });
+      filesCreated += copied.length;
+    } catch {
+      // ignore if skill unavailable
+    }
+    ensureGitignoreEntry(targetDir, '.okship/');
+    const state = createInitialState({
+      project: resolvedSlug,
+      brand,
+      template: 'adopted',
+      domain: args.domain ?? null,
+      indexnowKey
+    });
+    state.last_run_id = runId;
+    writeState(targetDir, state);
+    return okEnvelope(
+      {
+        mode: 'adopt',
+        project: resolvedSlug,
+        brand,
+        target_dir: targetDir,
+        files_created: filesCreated + 1,
+        state_file: path.join(targetDir, '.okship', 'state.json')
+      },
+      {
+        ...baseOpts,
+        next: [
+          { cmd: 'okship doctor --json', why: 'Check environment and credential status.', auto: true },
+          { cmd: 'okship audit --fix --json', why: 'Add missing SEO, AI discovery, and compliance files safely.', auto: false }
+        ]
+      }
+    );
+  }
 
   if (ctx.dryRun) {
     return okEnvelope(
       {
         target_dir: targetDir,
-        slug: args.slug,
+        slug: resolvedSlug,
         brand,
         template: templateName,
         domain,
@@ -190,15 +320,15 @@ export async function cmdInit(
       },
       {
         ...baseOpts,
-        next: [{ cmd: `okship init ${args.slug} --json`, why: 'Create the project files.', auto: true }]
+        next: [{ cmd: `okship init ${resolvedSlug} --json`, why: 'Create the project files.', auto: true }]
       }
     );
   }
 
-  emit(ctx, runId, 'step.start', { step: 'init', message: `Scaffolding ${args.slug}` });
+  emit(ctx, runId, 'step.start', { step: 'init', message: `Scaffolding ${resolvedSlug}` });
   const tplDir = resolveTemplateDir(templateName);
   const createdFiles = copyTemplateInterpolated(tplDir, targetDir, {
-    slug: args.slug,
+    slug: resolvedSlug,
     brand,
     domain,
     indexnow_key: indexnowKey
@@ -214,14 +344,14 @@ export async function cmdInit(
   try {
     const skillSrc = resolveSkillDir();
     const skillDest = path.join(targetDir, '.agents', 'skills', 'okship');
-    copyTemplateInterpolated(skillSrc, skillDest, { slug: args.slug, brand, domain });
+    copyTemplateInterpolated(skillSrc, skillDest, { slug: resolvedSlug, brand, domain });
   } catch {
     // Non-fatal if skill bundle omitted
   }
 
   ensureGitignoreEntry(targetDir, '.okship/');
   const state = createInitialState({
-    project: args.slug,
+    project: resolvedSlug,
     brand,
     template: templateName,
     domain: args.domain ?? null,
@@ -233,7 +363,7 @@ export async function cmdInit(
   emit(ctx, runId, 'step.done', { step: 'init', message: `Created ${createdFiles.length} files` });
   return okEnvelope(
     {
-      project: args.slug,
+      project: resolvedSlug,
       brand,
       template: templateName,
       target_dir: targetDir,
@@ -244,6 +374,7 @@ export async function cmdInit(
     {
       ...baseOpts,
       next: [
+        { cmd: `cd "${targetDir}" && npm install`, why: 'Install project dependencies.', auto: false },
         { cmd: `okship doctor --cwd "${targetDir}" --json`, why: 'Check environment and credential status.', auto: true },
         { cmd: `okship plan --cwd "${targetDir}" --json`, why: 'Preview deployment steps and human gates.', auto: true }
       ]
@@ -537,7 +668,7 @@ function loadEnvFile(filePath: string): Record<string, string> {
 
 export async function cmdAdd(
   ctx: EngineContext,
-  args: { module: string; provider?: string }
+  args: { module: string; provider?: string; force?: boolean }
 ): Promise<CommandOutcome> {
   const startedAt = Date.now();
   const runId = makeRunId();
@@ -570,12 +701,14 @@ export async function cmdAdd(
   try {
     const res = installModule(ctx.cwd, mod, {
       provider: args.provider,
-      dryRun: ctx.dryRun
+      dryRun: ctx.dryRun,
+      force: args.force
     });
     return okEnvelope(
       res as unknown as Record<string, unknown>,
       {
         ...baseOpts,
+        warnings: [...res.warnings, ...res.conflicts],
         next: [
           ...(Object.keys(res.deps_added).length || Object.keys(res.dev_deps_added).length
             ? [{ cmd: 'npm install', why: 'Install newly added module dependencies.', auto: true }]
@@ -894,7 +1027,7 @@ export async function cmdDomainAdd(
 
 export async function cmdAudit(
   ctx: EngineContext,
-  args?: { url?: string; minScore?: number; fix?: boolean }
+  args?: { url?: string; minScore?: number; fix?: boolean; local?: boolean }
 ): Promise<CommandOutcome> {
   const startedAt = Date.now();
   const runId = makeRunId();
@@ -918,7 +1051,7 @@ export async function cmdAudit(
       'No URL provided and no deployed URL found in .okship/state.json.',
       {
         ...baseOpts,
-        fix: 'Pass --url https://your-site.com or run okship deploy first.'
+        fix: 'Pass --url https://your-site.com (or --local http://localhost:3000) or run okship deploy first.'
       }
     );
   }
@@ -930,7 +1063,7 @@ export async function cmdAudit(
     emit(ctx, runId, 'step.start', { step: 'audit', message: `Auditing ${targetUrl}` });
     const result = await runAudit(targetUrl, {
       fetchImpl: ctx.fetchImpl,
-      allowPrivateNetwork: ctx.allowPrivateNetwork
+      allowPrivateNetwork: Boolean(ctx.allowPrivateNetwork || args?.local)
     });
     if (state) {
       saveLatestAudit(ctx.cwd, result);
@@ -955,8 +1088,18 @@ export async function cmdAudit(
         : [{ cmd: `okship launch --url "${targetUrl}" --json`, why: 'Submit sitemap to IndexNow and generate launch kit.', auto: false }]
     });
   } catch (err) {
+    if (err instanceof DnsLookupError) {
+      return failedEnvelope('E_AUDIT_FETCH_FAILED', err.message, baseOpts);
+    }
     if (err instanceof SsrfBlockedError) {
-      return failedEnvelope('E_AUDIT_SSRF_BLOCKED', err.message, baseOpts);
+      return failedEnvelope(
+        'E_AUDIT_SSRF_BLOCKED',
+        err.message,
+        {
+          ...baseOpts,
+          fix: 'Pass --local when intentionally auditing a localhost dev server before deployment.'
+        }
+      );
     }
     return failedEnvelope('E_AUDIT_FETCH_FAILED', (err as Error).message, baseOpts);
   }
@@ -1153,8 +1296,46 @@ export async function cmdWait(
     await new Promise((r) => setTimeout(r, 250));
   }
 
-  updateStateGate('expired');
-  return failedEnvelope('E_GATE_EXPIRED', `Timed out waiting for gate ${args.gateId}.`, baseOpts);
+  // Poll timeout != gate expiry: leave still-valid pending gates open so the user can still approve!
+  const latestRec = readLocalGateRecord(ctx.cwd, args.gateId);
+  const trulyExpired = latestRec
+    ? Date.now() > Date.parse(latestRec.expires_at)
+    : stateRef
+      ? Date.now() > Date.parse(stateRef.expires_at)
+      : false;
+
+  if (trulyExpired) {
+    updateStateGate('expired');
+    return failedEnvelope('E_GATE_EXPIRED', `Gate ${args.gateId} expired.`, baseOpts);
+  }
+
+  return {
+    envelope: {
+      okship: '1',
+      status: 'in_progress',
+      command: 'wait',
+      run_id: runId,
+      data: {
+        gate_id: args.gateId,
+        status: 'pending',
+        still_open: true,
+        url: latestRec?.url ?? stateRef?.url ?? stateRef?.cloud_url,
+        message: `Still waiting after ${args.timeoutSeconds ?? 900}s; gate remains open.`
+      },
+      gate: null,
+      next: [
+        { cmd: `okship wait ${args.gateId} --json`, why: 'Keep waiting for human approval.', auto: true }
+      ],
+      warnings: [],
+      error: null,
+      meta: {
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        cli_version: '0.1.1',
+        dry_run: Boolean(ctx.dryRun)
+      }
+    },
+    exitCode: EXIT_CODES.OK
+  };
 }
 
 export async function cmdResume(ctx: EngineContext): Promise<CommandOutcome> {
@@ -1346,11 +1527,17 @@ export async function cmdLogin(
       body: JSON.stringify({ device_name: `${process.platform}-${process.arch}` })
     });
     if (!res.ok) {
-      return failedEnvelope(
-        'E_PROVIDER_UNAVAILABLE',
-        `Cloud login endpoint returned HTTP ${res.status}.`,
-        { ...baseOpts, retry_after_s: 30 }
-      );
+      let msg = `Cloud login endpoint returned HTTP ${res.status}.`;
+      try {
+        const errBody = (await res.json()) as { message?: string; error?: string };
+        if (errBody.message) msg = errBody.message;
+      } catch {
+        // ignore
+      }
+      return failedEnvelope('E_PROVIDER_UNAVAILABLE', msg, {
+        ...baseOpts,
+        fix: 'Cloud approvals require OAuth to be enabled on okship cloud. Local gates (okship connect / okship deploy) work today without signing in.'
+      });
     }
     const data = (await res.json()) as {
       device_code: string;

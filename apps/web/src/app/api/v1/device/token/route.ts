@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (!deviceCode) {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
   }
-  const res = pollDeviceToken(deviceCode);
+  const res = await pollDeviceToken(deviceCode);
   if (res.status === 'approved') {
     return NextResponse.json({
       access_token: res.access_token,

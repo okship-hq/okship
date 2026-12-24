@@ -18,7 +18,7 @@ export async function GET(
       };
       const deadline = Date.now() + 60_000;
       while (Date.now() < deadline && !req.signal.aborted) {
-        const gate = getGateById(id);
+        const gate = await getGateById(id);
         if (!gate) {
           send('error', { error: 'Gate not found' });
           break;

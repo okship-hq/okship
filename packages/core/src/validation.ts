@@ -71,6 +71,13 @@ export function isPrivateOrReservedIp(ip: string): boolean {
   return true;
 }
 
+export class DnsLookupError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DnsLookupError';
+  }
+}
+
 export async function assertPublicUrl(raw: string): Promise<URL> {
   let u: URL;
   try {
@@ -101,10 +108,10 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   try {
     addresses = await dns.lookup(hostname, { all: true });
   } catch (err) {
-    throw new Error(`DNS lookup failed for ${hostname}: ${(err as Error).message}`);
+    throw new DnsLookupError(`DNS lookup failed for ${hostname}: ${(err as Error).message}`);
   }
   if (!addresses.length) {
-    throw new Error(`DNS returned no records for ${hostname}`);
+    throw new DnsLookupError(`DNS returned no records for ${hostname}`);
   }
   for (const addr of addresses) {
     if (isPrivateOrReservedIp(addr.address)) {

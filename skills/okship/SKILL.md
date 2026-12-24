@@ -14,7 +14,7 @@ okship init <slug> --json
 okship doctor --json
 okship plan --json
 ```
-*(Or install directly via `npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.0/okship-0.1.0.tgz`.)*
+*(Or install directly via `npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.1/okship-0.1.1.tgz`.)*
 
 ## Non-Negotiable Rules
 1. **Always pass `--json`** (or use the `okship_*` MCP tools) and parse the `okship: "1"` envelope.

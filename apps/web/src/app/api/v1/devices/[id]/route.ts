@@ -11,7 +11,7 @@ export async function DELETE(
     return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   }
   const { id } = await context.params;
-  const ok = revokeDevice(user.id, id);
+  const ok = await revokeDevice(user.id, id);
   if (!ok) {
     return NextResponse.json({ error: 'Device not found.' }, { status: 404 });
   }

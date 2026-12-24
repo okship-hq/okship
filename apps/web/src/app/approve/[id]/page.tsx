@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function ApprovePage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
-  const gate = getGateById(id);
+  const gate = await getGateById(id);
   if (!gate) notFound();
   const user = await getSessionUser();
 

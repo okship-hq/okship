@@ -1,5 +1,5 @@
 import type { AuditCategory, AuditCheck, AuditResult } from '@okship/protocol';
-import { assertPublicUrl, isValidHttpUrl } from './validation.js';
+import { DnsLookupError, assertPublicUrl, isValidHttpUrl } from './validation.js';
 
 export interface AuditOptions {
   timeoutMs?: number;
@@ -132,6 +132,9 @@ export async function runAudit(rawUrl: string, opts?: AuditOptions): Promise<Aud
     try {
       await assertPublicUrl(rawUrl);
     } catch (err) {
+      if (err instanceof DnsLookupError) {
+        throw err;
+      }
       throw new SsrfBlockedError((err as Error).message);
     }
   }

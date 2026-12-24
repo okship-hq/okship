@@ -7,12 +7,14 @@ description: Agent-native SaaS launch control plane. Use when scaffolding, check
 
 `okship` lets AI coding agents run the full SaaS launch loop while humans only approve auth, high-risk confirmations, and payments.
 
-## Quick Start Prompt
+## Install & Quick Start
 ```bash
-npx okship init <slug> --json
-npx okship doctor --json
-npx okship plan --json
+curl -fsSL https://okship.vyrakit.com/install.sh | sh
+okship init <slug> --json
+okship doctor --json
+okship plan --json
 ```
+*(Or install directly via `npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.1/okship-0.1.1.tgz`.)*
 
 ## Non-Negotiable Rules
 1. **Always pass `--json`** (or use the `okship_*` MCP tools) and parse the `okship: "1"` envelope.
@@ -56,7 +58,8 @@ npx okship plan --json
 7. `okship audit --url https://app.example.com --min-score 90 --json` (or `okship audit --fix --json` locally)
 8. `okship launch --url https://app.example.com --json`
 
-## MCP Usage
-- Local stdio MCP: `npx okship mcp`
+## MCP
+- Local stdio: `okship mcp` (after running `curl -fsSL https://okship.vyrakit.com/install.sh | sh`)
 - Remote read-only MCP (no install): `https://okship.vyrakit.com/mcp` (`audit_url`, `search_docs`, `get_spec`)
+- Official MCP Registry: `io.github.okship-hq/okship`
 - Full protocol spec: `https://okship.vyrakit.com/llms.txt` and `references/protocol.md`.

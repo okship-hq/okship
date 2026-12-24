@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AuditReportPage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
-  const rec = getAuditById(id);
+  const rec = await getAuditById(id);
   if (!rec) notFound();
 
   return (

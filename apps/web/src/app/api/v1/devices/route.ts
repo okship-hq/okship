@@ -7,5 +7,5 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   }
-  return NextResponse.json({ devices: listDevicesForUser(user.id) });
+  return NextResponse.json({ devices: await listDevicesForUser(user.id) });
 }

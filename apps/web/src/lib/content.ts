@@ -150,7 +150,7 @@ Ship my app; only stop and give me the approval URL verbatim when human authoriz
 ## Install
 \`\`\`bash
 curl -fsSL https://okship.vyrakit.com/install.sh | sh
-# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.0/okship-0.1.0.tgz
+# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.1/okship-0.1.1.tgz
 \`\`\`
 
 ## Step-by-step

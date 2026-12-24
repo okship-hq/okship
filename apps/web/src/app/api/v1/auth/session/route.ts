@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Provide a valid email.' }, { status: 400 });
   }
-  const user = upsertUserByEmail(parsed.data.email, parsed.data.name);
+  const user = await upsertUserByEmail(parsed.data.email, parsed.data.name);
   const res = NextResponse.json({ user });
   res.cookies.set(COOKIE_NAME, signSession(user.id), {
     httpOnly: true,

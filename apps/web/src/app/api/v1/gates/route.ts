@@ -20,13 +20,13 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   }
-  return NextResponse.json({ gates: listGatesForUser(user.id) });
+  return NextResponse.json({ gates: await listGatesForUser(user.id) });
 }
 
 export async function POST(req: NextRequest) {
   const authHeader = req.headers.get('authorization') ?? '';
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const device = bearer ? verifyDeviceToken(bearer) : null;
+  const device = bearer ? await verifyDeviceToken(bearer) : null;
   const user = device ? null : await getSessionUser();
 
   if (!device && !user) {
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid gate payload.', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const gate = createCloudGate({
+  const gate = await createCloudGate({
     userId: device?.user_id ?? user?.id ?? null,
     deviceId: device?.id ?? null,
     ...parsed.data,

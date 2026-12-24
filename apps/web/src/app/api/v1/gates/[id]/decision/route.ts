@@ -17,7 +17,7 @@ export async function POST(
     return NextResponse.json({ error: 'Human web session required to approve or deny gates.' }, { status: 401 });
   }
   const { id } = await context.params;
-  const existing = getGateById(id);
+  const existing = await getGateById(id);
   if (!existing) {
     return NextResponse.json({ error: 'Gate not found.' }, { status: 404 });
   }
@@ -36,6 +36,6 @@ export async function POST(
     return NextResponse.json({ error: 'Decision must be approved or denied.' }, { status: 400 });
   }
 
-  const updated = decideGate(id, parsed.data.decision, user.id, parsed.data.note);
+  const updated = await decideGate(id, parsed.data.decision, user.id, parsed.data.note);
   return NextResponse.json(updated);
 }

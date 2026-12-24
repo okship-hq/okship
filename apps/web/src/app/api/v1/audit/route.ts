@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { runAudit, SsrfBlockedError } from '@okship/core';
+import { DnsLookupError, runAudit, SsrfBlockedError } from '@okship/core';
 import { checkRateLimit, saveAudit } from '@/lib/store';
 
 export const runtime = 'nodejs';
@@ -12,7 +12,7 @@ const BodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  const rl = checkRateLimit(`audit:${ip}`, 20, 60 * 60_000);
+  const rl = await checkRateLimit(`audit:${ip}`, 20, 60 * 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Hourly audit limit reached (20/hour during free beta).' },
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await runAudit(parsed.data.url);
-    const saved = saveAudit(result);
+    const saved = await saveAudit(result);
     const origin = req.nextUrl.origin;
     return NextResponse.json({
       id: saved.id,
@@ -41,6 +41,12 @@ export async function POST(req: NextRequest) {
       result
     });
   } catch (err) {
+    if (err instanceof DnsLookupError) {
+      return NextResponse.json(
+        { error: err.message, code: 'E_AUDIT_FETCH_FAILED' },
+        { status: 502 }
+      );
+    }
     if (err instanceof SsrfBlockedError) {
       return NextResponse.json(
         { error: err.message, code: 'E_AUDIT_SSRF_BLOCKED' },

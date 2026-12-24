@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 async function handle(req: Request): Promise<Response> {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  const rl = checkRateLimit(`mcp:${ip}`, 60, 60_000);
+  const rl = await checkRateLimit(`mcp:${ip}`, 60, 60_000);
   if (!rl.allowed) {
     return new Response(
       JSON.stringify({ error: 'Rate limit exceeded. Retry in 60 seconds.' }),

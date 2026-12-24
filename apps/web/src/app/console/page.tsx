@@ -8,9 +8,9 @@ export const dynamic = 'force-dynamic';
 
 export default async function ConsolePage() {
   const user = await getSessionUser();
-  const gates = user ? listGatesForUser(user.id) : [];
-  const devices = user ? listDevicesForUser(user.id) : [];
-  const receipts = user ? listReceiptsForUser(user.id) : [];
+  const gates = user ? await listGatesForUser(user.id) : [];
+  const devices = user ? await listDevicesForUser(user.id) : [];
+  const receipts = user ? await listReceiptsForUser(user.id) : [];
 
   return (
     <div className="min-h-screen bg-[#0b0d10]">

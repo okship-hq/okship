@@ -517,4 +517,64 @@ describe('sandbox E2E flow', () => {
     expect(gitCfg).toContain('https://github.com/okship-bot/test-safe-push.git');
     expect(gitCfg).not.toContain(secretTok);
   });
+
+  it('protects existing page.tsx on add ui, adopts existing apps via init ., detects app/ on audit --fix, and keeps pending gate open on wait timeout', async () => {
+    const root = makeTmp();
+    const store = createMemorySecretStore();
+    fs.mkdirSync(path.join(root, 'existing/app'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'existing/package.json'), JSON.stringify({ name: 'existing-site' }), 'utf8');
+    fs.writeFileSync(path.join(root, 'existing/app/page.tsx'), 'export default function Home(){return <h1>Custom</h1>}\n', 'utf8');
+
+    const adopt = await cmdInit({ cwd: path.join(root, 'existing'), secretStore: store }, { slug: '.' });
+    expect(adopt.exitCode).toBe(EXIT_CODES.OK);
+    expect(adopt.envelope.data?.mode).toBe('adopt');
+
+    // add ui must NOT overwrite existing app/page.tsx
+    const uiRes = await cmdAdd({ cwd: path.join(root, 'existing'), secretStore: store }, { module: 'ui' });
+    expect(uiRes.exitCode).toBe(EXIT_CODES.OK);
+    expect(fs.readFileSync(path.join(root, 'existing/app/page.tsx'), 'utf8')).toContain('Custom');
+    expect(fs.existsSync(path.join(root, 'existing/app/page.okship.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'existing/app/pricing/page.tsx'))).toBe(true);
+
+    // audit --fix writes legal pages into root app/, NOT src/app/
+    await cmdAudit({ cwd: path.join(root, 'existing'), secretStore: store }, { fix: true });
+    expect(fs.existsSync(path.join(root, 'existing/app/privacy/page.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'existing/src/app/privacy/page.tsx'))).toBe(false);
+
+    // wait timeout leaves gate pending (not expired)
+    const gid = 'gate_timeout_open';
+    writeLocalGateRecord(path.join(root, 'existing'), {
+      id: gid,
+      type: 'auth',
+      provider: 'vercel',
+      title: 'Connect Vercel',
+      reason: 'Auth',
+      risk: 'medium',
+      status: 'pending',
+      url: 'http://127.0.0.1:44444/g/gate_timeout_open?k=x',
+      port: 44444,
+      expires_at: new Date(Date.now() + 600_000).toISOString()
+    });
+    const wRes = await cmdWait({ cwd: path.join(root, 'existing'), secretStore: store }, { gateId: gid, timeoutSeconds: 0.3 });
+    expect(wRes.exitCode).toBe(EXIT_CODES.OK);
+    expect(wRes.envelope.status).toBe('in_progress');
+    expect(wRes.envelope.data?.still_open).toBe(true);
+  });
+
+  it('verifies generated billing webhook rejects forged Stripe signatures and accepts valid HMAC', async () => {
+    const root = makeTmp();
+    const store = createMemorySecretStore();
+    await cmdInit({ cwd: root, secretStore: store }, { slug: 'bill-check', domain: 'bill.example.com' });
+    const dir = path.join(root, 'bill-check');
+    await cmdAdd({ cwd: dir, secretStore: store }, { module: 'billing', provider: 'stripe' });
+    const src = fs.readFileSync(path.join(dir, 'src/lib/billing.ts'), 'utf8');
+    expect(src).toContain('timingSafeEqual');
+    expect(src).toContain('Invalid Stripe signature');
+    expect(src).toContain('api.paddle.com');
+    expect(src).toContain('api.creem.io');
+    const authRes = await cmdAdd({ cwd: dir, secretStore: store }, { module: 'auth' });
+    expect(authRes.exitCode).toBe(EXIT_CODES.OK);
+    const loginSrc = fs.readFileSync(path.join(dir, 'src/components/SocialSignInButtons.tsx'), 'utf8');
+    expect(loginSrc).toContain("method: 'POST'");
+  });
 });

@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Enter the code displayed by your CLI (e.g. QK7-M2P).' }, { status: 400 });
   }
-  const device = approveDeviceByUserCode(parsed.data.user_code, user.id);
+  const device = await approveDeviceByUserCode(parsed.data.user_code, user.id);
   if (!device) {
     return NextResponse.json({ error: 'Code not found, already used, or expired.' }, { status: 404 });
   }

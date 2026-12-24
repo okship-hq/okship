@@ -6,7 +6,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const rec = getAuditById(id);
+  const rec = await getAuditById(id);
   if (!rec) {
     return NextResponse.json({ error: 'Audit report not found.' }, { status: 404 });
   }

@@ -26,7 +26,7 @@ export async function GET(
 ) {
   const { id } = await context.params;
   const cleanId = id.replace(/\.svg$/i, '');
-  const rec = getAuditById(cleanId);
+  const rec = await getAuditById(cleanId);
 
   if (!rec) {
     return new NextResponse(badgeSvg('okship audit', 'not found', '#98a1b0'), {

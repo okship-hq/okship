@@ -63,6 +63,28 @@ export function ConsoleClient({
     }
   };
 
+  const startSocial = async (provider: 'github' | 'google') => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider, callbackURL: '/console' })
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; message?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setErr(data.message ?? data.error ?? `${provider} sign-in unavailable.`);
+        setLoading(false);
+        return;
+      }
+      window.location.href = data.url;
+    } catch (e) {
+      setErr((e as Error).message);
+      setLoading(false);
+    }
+  };
+
   if (!user) {
     return (
       <div className="mx-auto max-w-md rounded-2xl border border-[#232832] bg-[#111419] p-6">
@@ -74,20 +96,24 @@ export function ConsoleClient({
         {(githubOAuthEnabled || googleOAuthEnabled) && (
           <div className="mt-5 space-y-2.5">
             {githubOAuthEnabled && (
-              <a
-                href="/api/auth/sign-in/social?provider=github"
-                className="block rounded-xl bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#0b0d10] transition hover:bg-[#e4e4e7]"
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => startSocial('github')}
+                className="w-full rounded-xl bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#0b0d10] transition hover:bg-[#e4e4e7] disabled:opacity-60"
               >
                 Continue with GitHub
-              </a>
+              </button>
             )}
             {googleOAuthEnabled && (
-              <a
-                href="/api/auth/sign-in/social?provider=google"
-                className="block rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-center text-sm font-medium text-white transition hover:border-[#10b981]"
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => startSocial('google')}
+                className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-center text-sm font-medium text-white transition hover:border-[#10b981] disabled:opacity-60"
               >
                 Continue with Google
-              </a>
+              </button>
             )}
           </div>
         )}

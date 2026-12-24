@@ -61,17 +61,41 @@ function printHuman(envelope: Envelope): void {
     process.stdout.write(`  Error: ${envelope.error.code} — ${envelope.error.message}\n`);
     process.stdout.write(`  Fix: ${envelope.error.fix}\n`);
   }
-  if (envelope.data && envelope.status === 'ok') {
-    if (typeof envelope.data.summary === 'string') {
-      process.stdout.write(`  ${envelope.data.summary}\n`);
-    } else if (typeof envelope.data.url === 'string') {
-      process.stdout.write(`  URL: ${envelope.data.url}\n`);
-    } else if (typeof envelope.data.target_dir === 'string') {
-      process.stdout.write(`  Created: ${envelope.data.target_dir}\n`);
+  if (envelope.data && (envelope.status === 'ok' || envelope.status === 'in_progress')) {
+    const d = envelope.data;
+    if (typeof d.summary === 'string') {
+      process.stdout.write(`  ${d.summary}\n`);
+    } else if (typeof d.message === 'string') {
+      process.stdout.write(`  ${d.message}\n`);
+    } else if (typeof d.url === 'string') {
+      process.stdout.write(`  URL: ${d.url}\n`);
+    } else if (typeof d.target_dir === 'string') {
+      process.stdout.write(`  Project: ${d.target_dir}\n`);
+    }
+    if (typeof d.title === 'string' && typeof d.fix === 'string') {
+      process.stdout.write(`  ${d.title}\n  Fix: ${d.fix}\n`);
+    }
+    if (Array.isArray(d.files_written) && d.files_written.length) {
+      process.stdout.write(`  Files written (${d.files_written.length}):\n`);
+      for (const f of d.files_written) process.stdout.write(`    - ${String(f)}\n`);
+    }
+    if (Array.isArray(d.autofixed_files) && d.autofixed_files.length) {
+      process.stdout.write(`  Auto-fixed (${d.autofixed_files.length}):\n`);
+      for (const f of d.autofixed_files) process.stdout.write(`    - ${String(f)}\n`);
+    }
+    if (Array.isArray(d.human_actions) && d.human_actions.length) {
+      process.stdout.write(`  Action required:\n`);
+      for (const a of d.human_actions) process.stdout.write(`    • ${String(a)}\n`);
     }
   }
   for (const w of envelope.warnings) {
     process.stderr.write(`warn: ${w}\n`);
+  }
+  if (envelope.next.length > 0 && !envelope.gate) {
+    process.stdout.write(`  Next:\n`);
+    for (const n of envelope.next) {
+      process.stdout.write(`    $ ${n.cmd}   # ${n.why}\n`);
+    }
   }
 }
 
@@ -137,10 +161,11 @@ const g = () => program.opts<GlobalOpts>();
 
 program
   .command('init <slug>')
-  .description('Scaffold a new audit-ready project with AGENTS.md, SKILL.md, llms.txt, and legal pages.')
+  .description('Scaffold a new audit-ready project (or pass "." / --adopt for an existing app).')
   .option('--template <name>', 'Starter template (default: next-saas)', 'next-saas')
   .option('--brand <name>', 'Human-readable brand name')
   .option('--domain <domain>', 'Intended production domain')
+  .option('--adopt', 'Adopt an existing project without overwriting source files')
   .action(async (slug, cmdOpts) => {
     const opts = g();
     await finish(await cmdInit(buildCtx(opts), { slug, ...cmdOpts }), opts);
@@ -150,9 +175,10 @@ program
   .command('add <module>')
   .description('Add modular SaaS capability (ui, db, auth, billing, email, blog). Free during beta.')
   .option('--provider <name>', 'For billing: stripe | paddle | creem', 'stripe')
+  .option('--force', 'Overwrite conflicting user files instead of creating .okship sidecar files')
   .action(async (mod, cmdOpts) => {
     const opts = g();
-    await finish(await cmdAdd(buildCtx(opts), { module: mod, provider: cmdOpts.provider }), opts);
+    await finish(await cmdAdd(buildCtx(opts), { module: mod, provider: cmdOpts.provider, force: cmdOpts.force }), opts);
   });
 
 program
@@ -208,9 +234,10 @@ program
   .option('--url <url>', 'Public URL to audit')
   .option('--min-score <n>', 'Fail with exit 12 if score is below n', (v) => Number(v))
   .option('--fix', 'Auto-create missing local SEO, AI discovery, and compliance files')
+  .option('--local', 'Allow auditing localhost / private loopbacks (CLI only)')
   .action(async (cmdOpts) => {
     const opts = g();
-    await finish(await cmdAudit(buildCtx(opts), { url: cmdOpts.url, minScore: cmdOpts.minScore, fix: cmdOpts.fix }), opts);
+    await finish(await cmdAudit(buildCtx(opts), { url: cmdOpts.url, minScore: cmdOpts.minScore, fix: cmdOpts.fix, local: cmdOpts.local }), opts);
   });
 
 program

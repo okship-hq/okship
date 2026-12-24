@@ -44,7 +44,7 @@ export async function getSessionUser(): Promise<StoredUser | null> {
     try {
       const session = await getBetterAuth().api.getSession({ headers: await headers() });
       if (session?.user?.email) {
-        return upsertUserByEmail(session.user.email, session.user.name || undefined);
+        return await upsertUserByEmail(session.user.email, session.user.name || undefined);
       }
     } catch {
       // fall through to local cookie check
@@ -55,7 +55,7 @@ export async function getSessionUser(): Promise<StoredUser | null> {
   const jar = await cookies();
   const uid = verifySession(jar.get(COOKIE_NAME)?.value);
   if (!uid) return null;
-  return getUserById(uid);
+  return await getUserById(uid);
 }
 
 export { COOKIE_NAME };

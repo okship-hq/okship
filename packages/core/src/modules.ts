@@ -18,14 +18,53 @@ export interface ModuleResult {
   module: ModuleName;
   provider?: string;
   files_written: string[];
+  conflicts: string[];
   deps_added: Record<string, string>;
   dev_deps_added: Record<string, string>;
   env_keys_added: string[];
+  warnings: string[];
   human_actions: string[];
 }
 
-function writeRel(cwd: string, rel: string, content: string, written: string[]): void {
+function detectAppRoot(cwd: string): string {
+  if (fs.existsSync(path.join(cwd, 'src', 'app'))) return 'src/app';
+  if (fs.existsSync(path.join(cwd, 'app'))) return 'app';
+  return 'src/app';
+}
+
+function detectSrcPrefix(cwd: string): string {
+  if (fs.existsSync(path.join(cwd, 'src'))) return 'src';
+  if (fs.existsSync(path.join(cwd, 'app'))) return '';
+  return 'src';
+}
+
+function joinPosix(...parts: string[]): string {
+  return parts.filter(Boolean).join('/');
+}
+
+function writeRelSafe(
+  cwd: string,
+  rel: string,
+  content: string,
+  written: string[],
+  conflicts: string[],
+  opts?: { force?: boolean; protectExisting?: boolean }
+): void {
   const full = path.join(cwd, rel);
+  if (opts?.protectExisting && !opts.force && fs.existsSync(full)) {
+    const existing = fs.readFileSync(full, 'utf8');
+    if (existing !== content) {
+      const ext = path.extname(rel);
+      const sidecar = rel.slice(0, -ext.length) + '.okship' + ext;
+      const sidecarFull = path.join(cwd, sidecar);
+      fs.mkdirSync(path.dirname(sidecarFull), { recursive: true });
+      fs.writeFileSync(sidecarFull, content, 'utf8');
+      conflicts.push(`${rel} already exists — wrote ${sidecar} instead (pass --force to overwrite)`);
+      written.push(sidecar);
+      return;
+    }
+    return;
+  }
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, content, 'utf8');
   written.push(rel);
@@ -64,7 +103,7 @@ function mergePackageDeps(
   return { depsAdded, devDepsAdded };
 }
 
-function appendEnvExample(cwd: string, entries: Record<string, string>): string[] {
+function appendEnvExample(cwd: string, entries: Record<string, string>): { added: string[]; existingKeys: Set<string> } {
   const envPath = path.join(cwd, '.env.example');
   const existing = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
   const existingKeys = new Set(
@@ -86,29 +125,54 @@ function appendEnvExample(cwd: string, entries: Record<string, string>): string[
     const prefix = existing.length && !existing.endsWith('\n') ? '\n' : '';
     fs.writeFileSync(envPath, `${existing}${prefix}${lines.join('\n')}\n`, 'utf8');
   }
-  return added;
+  return { added, existingKeys };
+}
+
+function addRouteToSitemap(cwd: string, appRoot: string, routePath: string): void {
+  const sitemapPath = path.join(cwd, appRoot, 'sitemap.ts');
+  if (!fs.existsSync(sitemapPath)) return;
+  const content = fs.readFileSync(sitemapPath, 'utf8');
+  if (content.includes(routePath)) return;
+  const marker = '];';
+  const idx = content.lastIndexOf(marker);
+  if (idx === -1) return;
+  const entry = `,\n    { url: \`\${base}${routePath}\`, lastModified: now }`;
+  const before = content.slice(0, idx).replace(/\s+$/, '');
+  const updated = `${before}${entry}\n  ${content.slice(idx)}`;
+  fs.writeFileSync(sitemapPath, updated, 'utf8');
 }
 
 export function installModule(
   cwd: string,
   moduleName: ModuleName,
-  opts?: { provider?: string; dryRun?: boolean }
+  opts?: { provider?: string; dryRun?: boolean; force?: boolean }
 ): ModuleResult {
   const state = readState(cwd);
   const brand = state?.brand ?? state?.project ?? 'My App';
   const domain = state?.resources.domain ?? 'example.com';
+  const appRoot = detectAppRoot(cwd);
+  const srcPrefix = detectSrcPrefix(cwd);
+  const hasDb = Boolean(
+    state?.steps['add.db'] === 'done' || fs.existsSync(path.join(cwd, joinPosix(srcPrefix, 'db/index.ts')))
+  );
+
   const written: string[] = [];
+  const conflicts: string[] = [];
+  const warnings: string[] = [];
   const deps: Record<string, string> = {};
   const devDeps: Record<string, string> = {};
   const envEntries: Record<string, string> = {};
   const humanActions: string[] = [];
+  const sitemapAdditions: string[] = [];
   let provider: string | undefined;
 
-  const files: Record<string, string> = {};
+  const files: { rel: string; content: string; protectExisting?: boolean }[] = [];
 
   switch (moduleName) {
     case 'ui': {
-      files['src/components/LandingSections.tsx'] = `import Link from 'next/link';
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/LandingSections.tsx'),
+        content: `import Link from 'next/link';
 
 export function FeaturesGrid() {
   const items = [
@@ -131,10 +195,10 @@ export function FeaturesGrid() {
 export function PricingSection() {
   const plans = [
     { name: 'Starter', price: '$0', desc: 'Try the core workflow free.', cta: 'Get Started', href: '/login' },
-    { name: 'Pro', price: '$19/mo', desc: 'Unlimited usage and priority support.', cta: 'Upgrade', href: '/pricing' }
+    { name: 'Pro', price: '$19/mo', desc: 'Unlimited usage and priority support.', cta: 'View Pricing', href: '/pricing' }
   ];
   return (
-    <section className="mx-auto max-w-5xl px-6 py-16">
+    <section id="pricing" className="mx-auto max-w-5xl px-6 py-16">
       <h2 className="text-center text-3xl font-semibold text-white">Simple pricing</h2>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         {plans.map((p) => (
@@ -174,8 +238,33 @@ export function FaqSection() {
     </section>
   );
 }
-`;
-      files['src/app/page.tsx'] = `import Link from 'next/link';
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'pricing/page.tsx'),
+        content: `import Link from 'next/link';
+import { PricingSection, FaqSection } from '@/components/LandingSections';
+
+export default function PricingPage() {
+  return (
+    <div className="min-h-screen bg-[#0b0d10] text-[#f4f4f5]">
+      <header className="border-b border-[#232832]">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
+          <Link href="/" className="font-mono text-sm font-semibold">${brand}</Link>
+          <Link href="/login" className="text-xs text-[#98a1b0] hover:text-white">Sign In</Link>
+        </div>
+      </header>
+      <PricingSection />
+      <FaqSection />
+    </div>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'page.tsx'),
+        protectExisting: true,
+        content: `import Link from 'next/link';
 import { FaqSection, FeaturesGrid, PricingSection } from '@/components/LandingSections';
 
 export default function HomePage() {
@@ -226,7 +315,9 @@ export default function HomePage() {
     </div>
   );
 }
-`;
+`
+      });
+      sitemapAdditions.push('/pricing');
       break;
     }
 
@@ -235,18 +326,24 @@ export default function HomePage() {
       deps['@neondatabase/serverless'] = '^1.0.0';
       devDeps['drizzle-kit'] = '^0.31.0';
       envEntries['DATABASE_URL'] = 'postgresql://user:password@host/dbname?sslmode=require';
-      files['drizzle.config.ts'] = `import { defineConfig } from 'drizzle-kit';
+      files.push({
+        rel: 'drizzle.config.ts',
+        content: `import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: './src/db/schema.ts',
+  schema: './${joinPosix(srcPrefix, 'db/schema.ts')}',
   out: './drizzle',
   dialect: 'postgresql',
   dbCredentials: {
     url: process.env.DATABASE_URL ?? ''
   }
 });
-`;
-      files['src/db/schema.ts'] = `import { pgTable, text, timestamp, jsonb, numeric } from 'drizzle-orm/pg-core';
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'db/schema.ts'),
+        protectExisting: true,
+        content: `import { pgTable, text, timestamp, jsonb, numeric } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: text('id').primaryKey(),
@@ -278,8 +375,11 @@ export const orders = pgTable('orders', {
   metadata: jsonb('metadata').$type<Record<string, unknown>>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 });
-`;
-      files['src/db/index.ts'] = `import { neon } from '@neondatabase/serverless';
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'db/index.ts'),
+        content: `import { neon } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-http';
 import * as schema from './schema';
 
@@ -288,7 +388,8 @@ export function getDb() {
   if (!url) throw new Error('DATABASE_URL is not configured.');
   return drizzle(neon(url), { schema });
 }
-`;
+`
+      });
       humanActions.push('Create a Neon Postgres database (free tier) and set DATABASE_URL in .env.local.');
       humanActions.push('Run: npx drizzle-kit push');
       break;
@@ -302,53 +403,141 @@ export function getDb() {
       envEntries['GITHUB_CLIENT_SECRET'] = '';
       envEntries['GOOGLE_CLIENT_ID'] = '';
       envEntries['GOOGLE_CLIENT_SECRET'] = '';
-      files['src/lib/auth.ts'] = `import { betterAuth } from 'better-auth';
 
-export const auth = betterAuth({
-  emailAndPassword: { enabled: true },
-  socialProviders: {
-    github: {
-      clientId: process.env.GITHUB_CLIENT_ID ?? '',
-      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
-      enabled: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET)
-    },
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID ?? '',
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
-      enabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+      const authDbBlock = hasDb
+        ? `import { drizzleAdapter } from 'better-auth/adapters/drizzle';\nimport { getDb } from '@/db';\nimport * as schema from '@/db/schema';\n`
+        : '';
+      const dbOption = hasDb
+        ? `    database: process.env.DATABASE_URL ? drizzleAdapter(getDb(), { provider: 'pg', schema }) : undefined,\n`
+        : '';
+
+      files.push({
+        rel: joinPosix(srcPrefix, 'lib/auth.ts'),
+        content: `import crypto from 'node:crypto';
+import { betterAuth } from 'better-auth';
+${authDbBlock}
+const fallbackSecret = crypto.createHash('sha256').update(process.cwd() + ':dev-auth').digest('hex');
+
+export function createAuth() {
+  return betterAuth({
+    secret: process.env.BETTER_AUTH_SECRET || fallbackSecret,
+    baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
+${dbOption}    emailAndPassword: { enabled: true },
+    socialProviders: {
+      ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
+        ? {
+            github: {
+              clientId: process.env.GITHUB_CLIENT_ID,
+              clientSecret: process.env.GITHUB_CLIENT_SECRET
+            }
+          }
+        : {}),
+      ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+        ? {
+            google: {
+              clientId: process.env.GOOGLE_CLIENT_ID,
+              clientSecret: process.env.GOOGLE_CLIENT_SECRET
+            }
+          }
+        : {})
     }
-  }
-});
-`;
-      files['src/app/api/auth/[...all]/route.ts'] = `import { toNextJsHandler } from 'better-auth/next-js';
-import { auth } from '@/lib/auth';
+  });
+}
 
-export const { GET, POST } = toNextJsHandler(auth);
-`;
-      files['src/app/login/page.tsx'] = `import Link from 'next/link';
+let _auth: ReturnType<typeof createAuth> | null = null;
+export function getAuth() {
+  if (!_auth) _auth = createAuth();
+  return _auth;
+}
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'api/auth/[...all]/route.ts'),
+        content: `import { toNextJsHandler } from 'better-auth/next-js';
+import { getAuth } from '@/lib/auth';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
+  return toNextJsHandler(getAuth()).GET(req);
+}
+
+export async function POST(req: Request) {
+  return toNextJsHandler(getAuth()).POST(req);
+}
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/SocialSignInButtons.tsx'),
+        content: `'use client';
+
+import { useState } from 'react';
+
+export function SocialSignInButtons({ callbackURL = '/dashboard' }: { callbackURL?: string }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async (provider: 'github' | 'google') => {
+    setBusy(provider);
+    setError(null);
+    try {
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider, callbackURL })
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; message?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setError(data.message ?? data.error ?? \`\${provider} OAuth is not configured yet.\`);
+        return;
+      }
+      window.location.href = data.url;
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <button
+        type="button"
+        disabled={busy !== null}
+        onClick={() => start('github')}
+        className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-center text-sm font-medium text-white hover:border-[#10b981] disabled:opacity-60"
+      >
+        {busy === 'github' ? 'Redirecting…' : 'Continue with GitHub'}
+      </button>
+      <button
+        type="button"
+        disabled={busy !== null}
+        onClick={() => start('google')}
+        className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-center text-sm font-medium text-white hover:border-[#10b981] disabled:opacity-60"
+      >
+        {busy === 'google' ? 'Redirecting…' : 'Continue with Google'}
+      </button>
+      {error && <p className="text-xs text-[#fca5a5]">{error}</p>}
+    </div>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'login/page.tsx'),
+        content: `import Link from 'next/link';
+import { SocialSignInButtons } from '@/components/SocialSignInButtons';
 
 export default function LoginPage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
       <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6">
         <h1 className="text-xl font-semibold text-white">Sign in to ${brand}</h1>
-        <p className="mt-1 text-sm text-[#98a1b0]">
-          Configure GitHub/Google OAuth or email auth in <code className="font-mono text-white">.env.local</code>.
+        <p className="mt-1 mb-6 text-sm text-[#98a1b0]">
+          Configure GitHub/Google OAuth credentials in <code className="font-mono text-white">.env.local</code>.
         </p>
-        <div className="mt-6 space-y-2.5">
-          <a
-            href="/api/auth/sign-in/social?provider=github"
-            className="block rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-center text-sm font-medium text-white hover:border-[#10b981]"
-          >
-            Continue with GitHub
-          </a>
-          <a
-            href="/api/auth/sign-in/social?provider=google"
-            className="block rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-center text-sm font-medium text-white hover:border-[#10b981]"
-          >
-            Continue with Google
-          </a>
-        </div>
+        <SocialSignInButtons />
         <Link href="/" className="mt-6 block text-center text-xs text-[#667085] hover:text-white">
           ← Back home
         </Link>
@@ -356,15 +545,18 @@ export default function LoginPage() {
     </main>
   );
 }
-`;
-      files['src/app/dashboard/page.tsx'] = `import { headers } from 'next/headers';
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'dashboard/page.tsx'),
+        content: `import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth';
+import { getAuth } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect('/login');
   return (
     <main className="mx-auto max-w-4xl px-6 py-16">
@@ -373,7 +565,11 @@ export default async function DashboardPage() {
     </main>
   );
 }
-`;
+`
+      });
+      if (!hasDb) {
+        warnings.push('db module not detected — run `okship add db --json` to persist users and sessions in Postgres.');
+      }
       humanActions.push(`Set OAuth callback URLs to https://${domain}/api/auth/callback/github and /google.`);
       humanActions.push('Generate BETTER_AUTH_SECRET (openssl rand -hex 32) and store in .env.local / Vercel.');
       break;
@@ -398,7 +594,11 @@ export default async function DashboardPage() {
         envEntries['CREEM_WEBHOOK_SECRET'] = '';
         envEntries['CREEM_PRODUCT_ID'] = '';
       }
-      files['src/lib/billing.ts'] = `export type BillingProvider = 'stripe' | 'paddle' | 'creem';
+      files.push({
+        rel: joinPosix(srcPrefix, 'lib/billing.ts'),
+        content: `import crypto from 'node:crypto';
+
+export type BillingProvider = 'stripe' | 'paddle' | 'creem';
 
 export const ACTIVE_BILLING_PROVIDER: BillingProvider = '${provider}';
 
@@ -430,10 +630,90 @@ export async function createCheckoutUrl(input: CheckoutInput): Promise<{ url: st
     const data = (await res.json()) as { url: string };
     return { url: data.url, provider: 'stripe' };
   }
-  throw new Error(\`Configure \${ACTIVE_BILLING_PROVIDER} API checkout handler before charging.\`);
+
+  if (ACTIVE_BILLING_PROVIDER === 'paddle') {
+    const key = process.env.PADDLE_API_KEY;
+    if (!key) throw new Error('PADDLE_API_KEY is not configured.');
+    const base = key.startsWith('pdl_sdbx_') ? 'https://sandbox-api.paddle.com' : 'https://api.paddle.com';
+    const res = await fetch(\`\${base}/transactions\`, {
+      method: 'POST',
+      headers: { authorization: \`Bearer \${key}\`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        items: [{ price_id: input.priceId ?? process.env.PADDLE_PRICE_ID ?? '', quantity: 1 }],
+        checkout: { url: input.successUrl }
+      })
+    });
+    if (!res.ok) throw new Error(\`Paddle transaction failed: HTTP \${res.status}\`);
+    const data = (await res.json()) as { data?: { checkout?: { url?: string } } };
+    if (!data.data?.checkout?.url) throw new Error('Paddle response missing checkout URL.');
+    return { url: data.data.checkout.url, provider: 'paddle' };
+  }
+
+  const key = process.env.CREEM_API_KEY;
+  if (!key) throw new Error('CREEM_API_KEY is not configured.');
+  const res = await fetch('https://api.creem.io/v1/checkouts', {
+    method: 'POST',
+    headers: { 'x-api-key': key, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      product_id: input.priceId ?? process.env.CREEM_PRODUCT_ID ?? '',
+      success_url: input.successUrl,
+      customer: input.customerEmail ? { email: input.customerEmail } : undefined
+    })
+  });
+  if (!res.ok) throw new Error(\`Creem checkout failed: HTTP \${res.status}\`);
+  const data = (await res.json()) as { checkout_url?: string };
+  if (!data.checkout_url) throw new Error('Creem response missing checkout_url.');
+  return { url: data.checkout_url, provider: 'creem' };
 }
-`;
-      files['src/app/api/billing/checkout/route.ts'] = `import { NextRequest, NextResponse } from 'next/server';
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ab = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+
+export function verifyWebhookSignature(opts: {
+  rawBody: string;
+  headers: Headers;
+  provider?: BillingProvider;
+}): { valid: boolean; reason?: string } {
+  const active = opts.provider ?? ACTIVE_BILLING_PROVIDER;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (active === 'stripe') {
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!secret) return { valid: false, reason: 'STRIPE_WEBHOOK_SECRET not configured' };
+    const header = opts.headers.get('stripe-signature') ?? '';
+    const parts = Object.fromEntries(header.split(',').map((p) => p.split('=').map((s) => s.trim())));
+    if (!parts.t || !parts.v1) return { valid: false, reason: 'Malformed stripe-signature header' };
+    if (Math.abs(nowSec - Number(parts.t)) > 300) return { valid: false, reason: 'Stale webhook timestamp' };
+    const expected = crypto.createHmac('sha256', secret).update(\`\${parts.t}.\${opts.rawBody}\`).digest('hex');
+    return safeEqualHex(parts.v1, expected) ? { valid: true } : { valid: false, reason: 'Invalid Stripe signature' };
+  }
+
+  if (active === 'paddle') {
+    const secret = process.env.PADDLE_WEBHOOK_SECRET;
+    if (!secret) return { valid: false, reason: 'PADDLE_WEBHOOK_SECRET not configured' };
+    const header = opts.headers.get('paddle-signature') ?? '';
+    const parts = Object.fromEntries(header.split(';').map((p) => p.split('=').map((s) => s.trim())));
+    if (!parts.ts || !parts.h1) return { valid: false, reason: 'Malformed paddle-signature header' };
+    if (Math.abs(nowSec - Number(parts.ts)) > 300) return { valid: false, reason: 'Stale webhook timestamp' };
+    const expected = crypto.createHmac('sha256', secret).update(\`\${parts.ts}:\${opts.rawBody}\`).digest('hex');
+    return safeEqualHex(parts.h1, expected) ? { valid: true } : { valid: false, reason: 'Invalid Paddle signature' };
+  }
+
+  const secret = process.env.CREEM_WEBHOOK_SECRET;
+  if (!secret) return { valid: false, reason: 'CREEM_WEBHOOK_SECRET not configured' };
+  const sig = opts.headers.get('creem-signature') ?? '';
+  if (!sig) return { valid: false, reason: 'Missing creem-signature header' };
+  const expected = crypto.createHmac('sha256', secret).update(opts.rawBody).digest('hex');
+  return safeEqualHex(sig, expected) ? { valid: true } : { valid: false, reason: 'Invalid Creem signature' };
+}
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'api/billing/checkout/route.ts'),
+        content: `import { NextRequest, NextResponse } from 'next/server';
 import { createCheckoutUrl } from '@/lib/billing';
 
 export async function POST(req: NextRequest) {
@@ -451,35 +731,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 }
-`;
-      files['src/app/api/webhooks/billing/route.ts'] = `import crypto from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'api/webhooks/billing/route.ts'),
+        content: `import { NextRequest, NextResponse } from 'next/server';
+import { ACTIVE_BILLING_PROVIDER, verifyWebhookSignature } from '@/lib/billing';
 
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
-  const secret =
-    process.env.STRIPE_WEBHOOK_SECRET ||
-    process.env.PADDLE_WEBHOOK_SECRET ||
-    process.env.CREEM_WEBHOOK_SECRET ||
-    '';
-
-  if (!secret) {
-    return NextResponse.json({ error: 'Webhook secret not configured.' }, { status: 503 });
+  const check = verifyWebhookSignature({
+    rawBody,
+    headers: req.headers,
+    provider: ACTIVE_BILLING_PROVIDER
+  });
+  if (!check.valid) {
+    const status = check.reason?.includes('not configured') ? 503 : 401;
+    return NextResponse.json({ error: check.reason ?? 'Unauthorized' }, { status });
   }
 
-  // Fail-closed signature presence check (replace with provider SDK verifier for production)
-  const sig =
-    req.headers.get('stripe-signature') ||
-    req.headers.get('paddle-signature') ||
-    req.headers.get('creem-signature');
-  if (!sig) {
-    return NextResponse.json({ error: 'Missing webhook signature.' }, { status: 401 });
+  try {
+    JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
 
-  const digest = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  return NextResponse.json({ received: true, digest_prefix: digest.slice(0, 8) });
+  return NextResponse.json({ received: true, provider: ACTIVE_BILLING_PROVIDER });
 }
-`;
+`
+      });
       humanActions.push(`Complete ${provider} merchant onboarding/KYC and add API + webhook keys in .env.local / Vercel.`);
       humanActions.push(`Register webhook URL: https://${domain}/api/webhooks/billing`);
       break;
@@ -489,7 +769,9 @@ export async function POST(req: NextRequest) {
       deps['resend'] = '^4.5.0';
       envEntries['RESEND_API_KEY'] = '';
       envEntries['EMAIL_FROM'] = `${brand} <hello@${domain}>`;
-      files['src/lib/email.ts'] = `export async function sendEmail(opts: {
+      files.push({
+        rel: joinPosix(srcPrefix, 'lib/email.ts'),
+        content: `export async function sendEmail(opts: {
   to: string;
   subject: string;
   html: string;
@@ -512,13 +794,17 @@ export async function POST(req: NextRequest) {
   if (!res.ok) throw new Error(\`Resend failed: HTTP \${res.status}\`);
   return (await res.json()) as { id: string };
 }
-`;
+`
+      });
       humanActions.push(`Verify sending domain ${domain} in Resend and set RESEND_API_KEY.`);
       break;
     }
 
     case 'blog': {
-      files['src/lib/posts.ts'] = `export interface BlogPost {
+      const slug = `introducing-${state?.project ?? 'app'}`;
+      files.push({
+        rel: joinPosix(srcPrefix, 'lib/posts.ts'),
+        content: `export interface BlogPost {
   slug: string;
   title: string;
   description: string;
@@ -528,15 +814,18 @@ export async function POST(req: NextRequest) {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
-    slug: 'introducing-${state?.project ?? 'app'}',
+    slug: '${slug}',
     title: 'Introducing ${brand}',
     description: 'Why we built ${brand} to be fast, reliable, and AI-discoverable from day one.',
     publishedAt: '${new Date().toISOString().slice(0, 10)}',
     content: '${brand} is now live with full SEO, llms.txt, structured JSON-LD, and compliance pages out of the box.'
   }
 ];
-`;
-      files['src/app/blog/page.tsx'] = `import Link from 'next/link';
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'blog/page.tsx'),
+        content: `import Link from 'next/link';
 import { BLOG_POSTS } from '@/lib/posts';
 
 export default function BlogIndexPage() {
@@ -559,8 +848,11 @@ export default function BlogIndexPage() {
     </main>
   );
 }
-`;
-      files['src/app/blog/[slug]/page.tsx'] = `import { notFound } from 'next/navigation';
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'blog/[slug]/page.tsx'),
+        content: `import { notFound } from 'next/navigation';
 import { BLOG_POSTS } from '@/lib/posts';
 
 export function generateStaticParams() {
@@ -587,7 +879,9 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
     </article>
   );
 }
-`;
+`
+      });
+      sitemapAdditions.push('/blog', `/blog/${slug}`);
       break;
     }
   }
@@ -597,20 +891,42 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
   let envKeysAdded: string[] = [];
 
   if (!opts?.dryRun) {
-    for (const [rel, content] of Object.entries(files)) {
-      writeRel(cwd, rel, content, written);
+    for (const f of files) {
+      writeRelSafe(cwd, f.rel, f.content, written, conflicts, {
+        force: opts?.force,
+        protectExisting: f.protectExisting
+      });
     }
     const merged = mergePackageDeps(cwd, deps, devDeps);
     depsAdded = merged.depsAdded;
     devDepsAdded = merged.devDepsAdded;
-    envKeysAdded = appendEnvExample(cwd, envEntries);
+
+    const envRes = appendEnvExample(cwd, envEntries);
+    envKeysAdded = envRes.added;
+
+    if (moduleName === 'billing' && provider) {
+      const otherPrefixes = ['stripe', 'paddle', 'creem']
+        .filter((p) => p !== provider)
+        .filter((p) =>
+          Array.from(envRes.existingKeys).some((k) => k.startsWith(`${p.toUpperCase()}_`))
+        );
+      if (otherPrefixes.length > 0) {
+        warnings.push(
+          `Switched active billing provider to "${provider}", but previous env keys (${otherPrefixes.join(', ')}) remain in .env.example (remove unused keys if switching permanently).`
+        );
+      }
+    }
+
+    for (const r of sitemapAdditions) {
+      addRouteToSitemap(cwd, appRoot, r);
+    }
 
     if (state) {
       state.steps[`add.${moduleName}`] = 'done';
       writeState(cwd, state);
     }
   } else {
-    written.push(...Object.keys(files));
+    written.push(...files.map((f) => f.rel));
     depsAdded = deps;
     devDepsAdded = devDeps;
     envKeysAdded = Object.keys(envEntries);
@@ -620,17 +936,31 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
     module: moduleName,
     provider,
     files_written: written,
+    conflicts,
     deps_added: depsAdded,
     dev_deps_added: devDepsAdded,
     env_keys_added: envKeysAdded,
+    warnings,
     human_actions: humanActions
   };
 }
 
 export function applyAuditAutofix(cwd: string): string[] {
   const state = readState(cwd);
-  const brand = state?.brand ?? state?.project ?? 'My App';
+  const pkgPath = path.join(cwd, 'package.json');
+  let inferredName = 'My App';
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { name?: string };
+      if (pkg.name) inferredName = pkg.name;
+    } catch {
+      // ignore
+    }
+  }
+  const brand = state?.brand ?? state?.project ?? inferredName;
   const domain = state?.resources.domain ?? 'example.com';
+  const appRoot = detectAppRoot(cwd);
+  const srcPrefix = detectSrcPrefix(cwd);
   const fixed: string[] = [];
 
   const ensure = (rel: string, content: string) => {
@@ -651,19 +981,19 @@ export function applyAuditAutofix(cwd: string): string[] {
     `# ${brand}\n\n> ${brand} is an AI-discoverable web application.\n\n## Key Pages\n- [Home](https://${domain}/)\n- [Privacy](https://${domain}/privacy)\n- [Terms](https://${domain}/terms)\n- [Refund](https://${domain}/refund)\n`
   );
   ensure(
-    'src/app/privacy/page.tsx',
+    joinPosix(appRoot, 'privacy/page.tsx'),
     `export default function PrivacyPage() {\n  return <main className="mx-auto max-w-3xl px-6 py-16"><h1>Privacy Policy</h1><p>Contact: <a href="mailto:support@${domain}">support@${domain}</a></p></main>;\n}\n`
   );
   ensure(
-    'src/app/terms/page.tsx',
+    joinPosix(appRoot, 'terms/page.tsx'),
     `export default function TermsPage() {\n  return <main className="mx-auto max-w-3xl px-6 py-16"><h1>Terms of Service</h1><p>Contact: <a href="mailto:support@${domain}">support@${domain}</a></p></main>;\n}\n`
   );
   ensure(
-    'src/app/refund/page.tsx',
+    joinPosix(appRoot, 'refund/page.tsx'),
     `export default function RefundPage() {\n  return <main className="mx-auto max-w-3xl px-6 py-16"><h1>Refund Policy</h1><p>Contact: <a href="mailto:support@${domain}">support@${domain}</a></p></main>;\n}\n`
   );
   ensure(
-    'src/proxy.ts',
+    joinPosix(srcPrefix, 'proxy.ts'),
     `import { NextResponse, type NextRequest } from 'next/server';\n\nexport function proxy(req: NextRequest) {\n  if ((req.headers.get('accept') ?? '').includes('text/markdown') && req.nextUrl.pathname === '/') {\n    const url = req.nextUrl.clone();\n    url.pathname = '/llms.txt';\n    return NextResponse.rewrite(url);\n  }\n  return NextResponse.next();\n}\n\nexport const config = { matcher: ['/'] };\n`
   );
   return fixed;

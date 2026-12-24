@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Please provide a valid email address.' }, { status: 400 });
   }
-  const entry = addToWaitlist(
+  const entry = await addToWaitlist(
     parsed.data.email,
     parsed.data.use_case,
     parsed.data.source,

@@ -8,7 +8,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const gate = getGateById(id);
+  const gate = await getGateById(id);
   if (!gate) {
     return NextResponse.json({ error: 'Gate not found.' }, { status: 404 });
   }
