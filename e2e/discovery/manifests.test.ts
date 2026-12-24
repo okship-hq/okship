@@ -5,15 +5,17 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
 describe('discovery manifests and hygiene', () => {
-  it('validates server.json matches CLI mcpName and npm identifier', () => {
+  it('validates server.json (remotes-only) and server.npm.json match CLI mcpName', () => {
     const serverJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server.json'), 'utf8'));
+    const serverNpmJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server.npm.json'), 'utf8'));
     const cliPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/cli/package.json'), 'utf8'));
 
     expect(serverJson.name).toBe('io.github.okship-hq/okship');
     expect(cliPkg.mcpName).toBe(serverJson.name);
     expect(cliPkg.name).toBe('okship');
-    expect(serverJson.packages[0].identifier).toBe('okship');
     expect(serverJson.remotes[0].url).toBe('https://okship.vyrakit.com/mcp');
+    expect(serverNpmJson.packages[0].identifier).toBe('okship');
+    expect(serverNpmJson.remotes[0].url).toBe('https://okship.vyrakit.com/mcp');
   });
 
   it('validates SKILL.md YAML frontmatter and SPEC.md exist', () => {

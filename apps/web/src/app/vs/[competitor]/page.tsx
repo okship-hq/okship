@@ -26,11 +26,12 @@ const COMPETITORS: Competitor[] = [
       { dim: 'Architecture', okship: 'Modular okship add (ui, db, auth, billing, email, blog)', other: 'Static monolithic starter repo' },
       { dim: 'Secret safety', okship: 'Localhost 127.0.0.1 gate → OS keychain (zero leaks)', other: 'Manual .env copy-paste' },
       { dim: 'AI discoverability', okship: 'llms.txt, AI crawlers, JSON-LD, Accept: text/markdown', other: 'No /llms.txt or Markdown negotiation (live-tested 2026-12-24)' },
+      { dim: 'Live okship audit score', okship: '100/100 (Grade A · 23/23 checks)', other: '77/100 (Grade C · 18/23 checks)' },
       { dim: 'Launch verification', okship: '100-pt deterministic audit + --fix + README badge', other: 'None built in' },
       { dim: 'MCP Registry / Skills', okship: 'io.github.okship-hq/okship + npx skills add okship-hq/okship', other: 'Not published' }
     ],
     notes: [
-      'Live test on 2026-12-24: shipfa.st returned HTTP 404 on /llms.txt and /refund, and text/html for Accept: text/markdown.',
+      'Live audit via https://okship.vyrakit.com/mcp on 2026-12-24: shipfa.st scored 77/100 (Grade C, 18/23) — failing sec.headers (0/3), ai.llms_txt (404), ai.markdown_negotiation (returned text/html), comp.refund (404), and perf.html_size (209.7 KB). okship.vyrakit.com scored 100/100 (Grade A, 23/23).',
       'Choose ShipFast if you specifically want Marc Lou’s video course bundle or existing Discord community.',
       'Choose okship if you build with Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity and want free modular shipping with human approval gates.'
     ]
