@@ -768,6 +768,8 @@ export interface ActorLifecycle {
 export interface LifecycleFunnelSummary {
   directory_probes: number;
   real_actors_total: number;
+  real_completed_flows: number;
+  completion_goal: number;
   stage_1_browse_only: number;
   stage_2_active_trial: number;
   stage_3_scaffold_or_cli: number;
@@ -840,8 +842,16 @@ function memMetrics(): MemoryMetricsShape {
 }
 
 const DIRECTORY_PROBE_PATTERNS = [
+  'selfcheck',
+  'okship-prewarm',
   'probe',
   'prober',
+  'grader',
+  'mcpqueen',
+  'agent-index',
+  'ainet',
+  'alalanet',
+  'mcp4copilot',
   'bot',
   'crawler',
   'spider',
@@ -866,12 +876,30 @@ const DIRECTORY_PROBE_PATTERNS = [
   'pingdom',
   'statuscake',
   'headlesschrome',
+  'vercel-screenshot',
+  'mozilla/5.0 (compatible)',
+  'twitterbot',
+  'facebookexternalhit',
+  'slackbot',
+  'discordbot',
+  'linkedinbot',
+  'whatsapp',
+  'telegrambot',
+  'applebot',
+  'gptbot',
+  'claudebot',
+  'perplexitybot',
   'googlebot',
   'bingbot',
   'yandexbot',
   'ahrefsbot',
   'semrushbot'
 ];
+
+function isInternalSelfTraffic(ua?: string | null): boolean {
+  const low = (ua ?? '').toLowerCase();
+  return low.includes('okship-selfcheck') || low.includes('okship-prewarm');
+}
 
 function isDirectoryOrHealthProbe(clientLabel: string, ua: string): boolean {
   const hay = `${clientLabel} ${ua}`.toLowerCase();
@@ -899,7 +927,9 @@ function classifyMcpAgentLabel(mcpClient?: string, ua?: string | null): string {
 
 function classifyWebLabel(ua: string): string {
   const low = ua.toLowerCase();
+  if (low.includes('okship-selfcheck') || low.includes('okship-prewarm')) return 'okship-selfcheck-probe';
   if (low.includes('okship-cli')) return ua.slice(0, 48);
+  if (low.includes('headlesschrome')) return 'HeadlessChrome Bot';
   if (low.includes('edg/')) return 'Edge Browser';
   if (low.includes('chrome/') && !low.includes('chromium')) return 'Chrome Browser';
   if (low.includes('safari/') && !low.includes('chrome')) return 'Safari Browser';
@@ -1017,9 +1047,16 @@ function summarizeLifecycle(
 ): LifecycleFunnelSummary {
   const byId = new Map<string, ActorLifecycle>();
   for (const rawActor of actorsList) {
-    // Retroactively ensure zero-action scanner labels are classified as directory_probe
+    // Retroactively ensure self-checks, scanner labels, and SSE-only probes are classified as directory_probe
+    const isSelf = isInternalSelfTraffic(rawActor.label);
+    const isSseOnlyProbe =
+      rawActor.real_actions === 0 &&
+      rawActor.journey.length > 0 &&
+      rawActor.journey.every((s) => s === 'mcp:sse_probe' || s === 'mcp:rpc');
     const reclassified: ActorLifecycle =
-      rawActor.real_actions === 0 && isDirectoryOrHealthProbe(rawActor.label, '')
+      isSelf ||
+      isSseOnlyProbe ||
+      (rawActor.real_actions === 0 && isDirectoryOrHealthProbe(rawActor.label, ''))
         ? { ...rawActor, actor_type: 'directory_probe' }
         : rawActor;
     byId.set(reclassified.actor_id, reclassified);
@@ -1074,14 +1111,17 @@ function summarizeLifecycle(
   });
   probeList.sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at));
 
+  const reached_stage_2_plus = stage_2_active_trial + stage_3_scaffold_or_cli + stage_4_deep_multi_step;
   return {
     directory_probes,
     real_actors_total,
+    real_completed_flows: reached_stage_2_plus,
+    completion_goal: 100,
     stage_1_browse_only,
     stage_2_active_trial,
     stage_3_scaffold_or_cli,
     stage_4_deep_multi_step,
-    reached_stage_2_plus: stage_2_active_trial + stage_3_scaffold_or_cli + stage_4_deep_multi_step,
+    reached_stage_2_plus,
     reached_stage_3_plus: stage_3_scaffold_or_cli + stage_4_deep_multi_step,
     real_actors: realList.slice(0, 30),
     probe_actors: probeList.slice(0, 20),
@@ -1201,6 +1241,9 @@ export async function recordTelemetryEvent(input: {
   clientId?: string;
 }): Promise<void> {
   try {
+    if (isInternalSelfTraffic(input.ua) || isInternalSelfTraffic(input.mcpClient)) {
+      return;
+    }
     const nowIso = new Date().toISOString();
     const today = nowIso.slice(0, 10);
     const ipClean = (input.ip ?? '').split(',')[0]?.trim() || '';

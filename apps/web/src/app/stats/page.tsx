@@ -93,23 +93,24 @@ export default async function StatsPage() {
 
         {/* Primary KPI Grid */}
         <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[#10b981]/40 bg-[#111419] p-5">
-            <div className="text-xs text-[#98a1b0]">Unique Visitors &amp; Agents</div>
+          <div className="rounded-2xl border border-[#10b981]/50 bg-[#111419] p-5">
+            <div className="text-xs text-[#98a1b0]">Real Completed Flows (Bots Excluded)</div>
             <div className="mt-1 font-mono-tabular text-3xl font-semibold text-white">
-              {stats.unique_visitors_all.toLocaleString()}
+              {stats.lifecycle.real_completed_flows.toLocaleString()}
+              <span className="text-base font-normal text-[#667085]"> / {stats.lifecycle.completion_goal}</span>
             </div>
             <div className="mt-1 font-mono-tabular text-xs text-[#6ee7b7]">
-              Today: {stats.unique_visitors_today.toLocaleString()} · Goal: 1,000
+              {stats.lifecycle.real_actors_total} real visitors · {stats.lifecycle.directory_probes} bots excluded
             </div>
           </div>
 
           <div className="rounded-2xl border border-[#232832] bg-[#111419] p-5">
-            <div className="text-xs text-[#98a1b0]">Web Pageviews</div>
+            <div className="text-xs text-[#98a1b0]">Total Unique Visitors &amp; Agents</div>
             <div className="mt-1 font-mono-tabular text-3xl font-semibold text-white">
-              {stats.totals.pageview.toLocaleString()}
+              {stats.unique_visitors_all.toLocaleString()}
             </div>
             <div className="mt-1 font-mono-tabular text-xs text-[#667085]">
-              Today: {stats.today_totals.pageview.toLocaleString()} · Total events: {totalInteractions.toLocaleString()}
+              Today: {stats.unique_visitors_today.toLocaleString()} · {stats.totals.pageview} views · {totalInteractions} events
             </div>
           </div>
 

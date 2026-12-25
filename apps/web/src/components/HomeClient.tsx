@@ -7,6 +7,8 @@ import { trackUserAction } from './TelemetryBeacon';
 
 interface QuickAuditResult {
   id: string;
+  domain?: string;
+  report_url?: string;
   share_url: string;
   fix_prompt: string;
   result: {
@@ -259,10 +261,10 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
                       {copiedKey === 'hero-fix' ? 'Copied AI Fix Prompt!' : 'Copy AI Fix Prompt'}
                     </button>
                     <Link
-                      href={`/audit/${auditResult.id}`}
+                      href={auditResult.domain ? `/report/${auditResult.domain}` : `/audit/${auditResult.id}`}
                       className="rounded-lg border border-[#232832] px-3 py-1.5 font-mono-tabular text-xs text-white hover:border-[#10b981]"
                     >
-                      Full 23-Check Report →
+                      Full 23-Check Report &amp; Fix Files →
                     </Link>
                   </div>
                 </div>
@@ -664,6 +666,14 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               className="rounded-xl border border-[#2e3440] px-5 py-2.5 text-sm font-medium text-[#d4d4d8] transition hover:border-[#10b981]/60 hover:text-white"
             >
               Inspect on Glama MCP
+            </a>
+            <a
+              href="https://www.tensorblock.co/mcp/servers/github-okship-hq-okship-2df6cab0"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-xl border border-[#2e3440] px-5 py-2.5 text-sm font-medium text-[#d4d4d8] transition hover:border-[#10b981]/60 hover:text-white"
+            >
+              TensorBlock MCP Index
             </a>
           </div>
         </section>

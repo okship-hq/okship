@@ -12,7 +12,9 @@ const BodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  const rl = await checkRateLimit(`audit:${ip}`, 20, 60 * 60_000);
+  const ua = req.headers.get('user-agent') || '';
+  const isInternalPrewarm = /okship-(prewarm|selfcheck)/i.test(ua);
+  const rl = await checkRateLimit(`audit:${ip}`, isInternalPrewarm ? 120 : 20, 60 * 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Hourly audit limit reached (20/hour during free beta).' },
@@ -34,15 +36,20 @@ export async function POST(req: NextRequest) {
   try {
     const result = await runAudit(parsed.data.url);
     const saved = await saveAudit(result);
-    void recordTelemetryEvent({
-      kind: 'audit',
-      path: `/report/${extractDomainSlug(result.final_url || result.url)}`,
-      ip,
-      ua: req.headers.get('user-agent')
-    });
+    const domain = extractDomainSlug(result.final_url || result.url);
+    if (!isInternalPrewarm) {
+      void recordTelemetryEvent({
+        kind: 'audit',
+        path: `/report/${domain}`,
+        ip,
+        ua
+      });
+    }
     const origin = req.nextUrl.origin;
     return NextResponse.json({
       id: saved.id,
+      domain,
+      report_url: `${origin}/report/${domain}`,
       share_url: `${origin}/audit/${saved.id}`,
       fix_prompt: buildAuditFixPrompt(result),
       result

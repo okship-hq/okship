@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { buildAuditFixPrompt } from '@okship/core';
+import { buildAuditFixPrompt, generateLaunchFiles } from '@okship/core';
 import { SiteHeader } from '@/components/SiteHeader';
 import { ReportActionsClient } from '@/components/ReportActionsClient';
 import {
@@ -146,7 +146,14 @@ export default async function DomainReportPage(props: {
   const rankIndex = LEADERBOARD_ENTRIES.findIndex((e) => getLeaderboardDomain(e) === domain);
   const rank = rankIndex >= 0 ? rankIndex + 1 : null;
   const topGap = entry.failing_checks[0]?.title;
-  const shareTweet = `${entry.name}${entry.handle ? ` (${entry.handle})` : ''} scored ${entry.score}/100 (Grade ${entry.grade}) on the 2026 AI Discoverability & SaaS Launch Index (AI Discovery ${entry.category_scores.ai_discovery.earned}/25).${topGap ? ` Top gap: ${topGap}.` : ' Passed all 23 checks.'}\n\nFull report & AI fix prompt: ${reportUrl}`;
+  const fixFiles =
+    entry.failing_checks.length > 0
+      ? generateLaunchFiles({
+          brand: entry.name,
+          domain
+        })
+      : undefined;
+  const shareTweet = `${entry.name}${entry.handle ? ` (${entry.handle})` : ''} scored ${entry.score}/100 (Grade ${entry.grade}) on the 2026 AI Discoverability & SaaS Launch Index (AI Discovery ${entry.category_scores.ai_discovery.earned}/25).${topGap ? ` Top gap: ${topGap}.` : ' Passed all 23 checks.'}\n\nFull report & 1-click AI fix files: ${reportUrl}`;
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -278,6 +285,7 @@ export default async function DomainReportPage(props: {
               fixPrompt={entry.fix_prompt}
               badgeMarkdown={badgeMarkdown}
               shareTweet={shareTweet}
+              fixFiles={fixFiles}
             />
           </div>
         </section>
