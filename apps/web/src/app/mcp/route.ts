@@ -16,16 +16,27 @@ async function handle(req: Request): Promise<Response> {
   }
 
   let toolName = req.method === 'GET' ? 'mcp:sse_probe' : 'mcp:rpc';
+  let mcpClient = '';
   if (req.method === 'POST') {
     try {
       const peek = (await req.clone().json()) as {
         method?: string;
-        params?: { name?: string };
+        params?: {
+          name?: string;
+          clientInfo?: { name?: string; version?: string };
+        };
       };
       if (peek?.method === 'tools/call' && peek?.params?.name) {
         toolName = `tool:${peek.params.name}`;
       } else if (peek?.method) {
         toolName = `rpc:${peek.method}`;
+      }
+      if (peek?.params?.clientInfo?.name) {
+        const cname = String(peek.params.clientInfo.name).trim().slice(0, 48);
+        const cver = peek.params.clientInfo.version
+          ? `/${String(peek.params.clientInfo.version).trim().slice(0, 24)}`
+          : '';
+        mcpClient = `${cname}${cver}`;
       }
     } catch {
       // ignore non-json bodies
@@ -36,7 +47,8 @@ async function handle(req: Request): Promise<Response> {
     path: '/mcp',
     ip,
     ua: req.headers.get('user-agent'),
-    tool: toolName
+    tool: toolName,
+    mcpClient
   });
 
   const server = createRemoteMcpServer();

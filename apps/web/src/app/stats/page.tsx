@@ -143,6 +143,62 @@ export default async function StatsPage() {
           </div>
         </section>
 
+        {/* Live MCP Agent Identity Feed */}
+        <section className="mt-6 grid gap-4 md:grid-cols-12">
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6 md:col-span-5">
+            <h2 className="text-base font-semibold text-white">Connected MCP Agent Identities</h2>
+            <p className="mt-1 text-xs text-[#667085]">
+              Parsed from MCP <code className="font-mono-tabular text-[#d4d4d8]">clientInfo.name</code> &amp; <code className="font-mono-tabular text-[#d4d4d8]">User-Agent</code>
+            </p>
+            {stats.mcp_clients.length === 0 ? (
+              <p className="mt-4 text-xs text-[#667085]">Waiting for next MCP handshake…</p>
+            ) : (
+              <ul className="mt-4 divide-y divide-[#1d222c]">
+                {stats.mcp_clients.map((c) => (
+                  <li key={c.key} className="flex items-center justify-between gap-2 py-2 font-mono-tabular text-xs">
+                    <span className="truncate text-[#d4d4d8]">{c.key}</span>
+                    <span className="shrink-0 text-[#10b981]">{c.count.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6 md:col-span-7">
+            <h2 className="text-base font-semibold text-white">Recent Live MCP Agent Activity (Last 20)</h2>
+            {stats.mcp_recent.length === 0 ? (
+              <p className="mt-3 text-xs text-[#667085]">
+                Live feed records <code className="font-mono-tabular text-white">clientInfo</code>, <code className="font-mono-tabular text-white">User-Agent</code>, and RPC method on every <code className="font-mono-tabular text-white">/mcp</code> call (zero raw IPs stored).
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left font-mono-tabular text-xs">
+                  <thead className="border-b border-[#1d222c] text-[11px] text-[#667085]">
+                    <tr>
+                      <th className="py-2 pr-3">Time (UTC)</th>
+                      <th className="py-2 pr-3">Agent</th>
+                      <th className="py-2 pr-3">Client / UA</th>
+                      <th className="py-2">Method / Tool</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1d222c] text-[#d4d4d8]">
+                    {stats.mcp_recent.map((ev, i) => (
+                      <tr key={`${ev.ts}-${i}`}>
+                        <td className="py-2 pr-3 text-[#667085]">{ev.ts.slice(11, 19)}</td>
+                        <td className="py-2 pr-3 text-[#6ee7b7]">{ev.agent_id}</td>
+                        <td className="max-w-[220px] truncate py-2 pr-3 text-white" title={ev.ua}>
+                          {ev.client}
+                        </td>
+                        <td className="py-2 text-[#10b981]">{ev.tool}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* MCP Tool Calls & Live Showcase Proof */}
         <section className="mt-6 grid gap-4 md:grid-cols-12">
           <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6 md:col-span-5">

@@ -748,6 +748,14 @@ export async function checkRateLimit(
 
 export type TelemetryEventKind = 'pageview' | 'mcp' | 'audit' | 'badge' | 'cli' | 'markdown';
 
+export interface McpRecentCall {
+  ts: string;
+  agent_id: string;
+  client: string;
+  ua: string;
+  tool: string;
+}
+
 export interface TelemetrySummary {
   backend: 'upstash-redis' | 'local-file';
   generated_at: string;
@@ -761,6 +769,8 @@ export interface TelemetrySummary {
   top_paths: Array<{ key: string; count: number }>;
   top_referers: Array<{ key: string; count: number }>;
   mcp_tools: Array<{ key: string; count: number }>;
+  mcp_clients: Array<{ key: string; count: number }>;
+  mcp_recent: McpRecentCall[];
 }
 
 interface MemoryMetricsShape {
@@ -772,6 +782,8 @@ interface MemoryMetricsShape {
   paths: Map<string, number>;
   referers: Map<string, number>;
   mcpTools: Map<string, number>;
+  mcpClients: Map<string, number>;
+  mcpRecent: McpRecentCall[];
 }
 
 const gMetrics = globalThis as unknown as { __okshipMetrics?: MemoryMetricsShape };
@@ -785,10 +797,31 @@ function memMetrics(): MemoryMetricsShape {
       daily: new Map(),
       paths: new Map(),
       referers: new Map(),
-      mcpTools: new Map()
+      mcpTools: new Map(),
+      mcpClients: new Map(),
+      mcpRecent: []
     };
   }
   return gMetrics.__okshipMetrics;
+}
+
+function classifyMcpAgentLabel(mcpClient?: string, ua?: string | null): string {
+  if (mcpClient && mcpClient.trim()) return mcpClient.trim().slice(0, 64);
+  const raw = (ua ?? '').trim();
+  if (!raw) return 'unknown-agent';
+  const low = raw.toLowerCase();
+  if (low.includes('claude-code') || low.includes('claude')) return `Claude (${raw.slice(0, 36)})`;
+  if (low.includes('cursor')) return `Cursor (${raw.slice(0, 36)})`;
+  if (low.includes('codex') || low.includes('openai')) return `OpenAI/Codex (${raw.slice(0, 36)})`;
+  if (low.includes('glama')) return `Glama (${raw.slice(0, 36)})`;
+  if (low.includes('smithery')) return `Smithery (${raw.slice(0, 36)})`;
+  if (low.includes('pulsemcp')) return `PulseMCP (${raw.slice(0, 36)})`;
+  if (low.includes('antigravity') || low.includes('gemini')) return `Gemini/Antigravity (${raw.slice(0, 36)})`;
+  if (low.includes('python-httpx') || low.includes('python')) return raw.split(' ')[0]?.slice(0, 40) || 'python-client';
+  if (low.includes('node') || low.includes('undici')) return raw.split(' ')[0]?.slice(0, 40) || 'node-mcp-sdk';
+  if (low.includes('go-http-client')) return raw.split(' ')[0]?.slice(0, 40) || 'go-mcp-client';
+  if (low.includes('curl')) return raw.split(' ')[0]?.slice(0, 40) || 'curl';
+  return raw.slice(0, 48);
 }
 
 function isInternalPreviewHost(host: string): boolean {
@@ -875,6 +908,7 @@ export async function recordTelemetryEvent(input: {
   ip?: string | null;
   ua?: string | null;
   tool?: string;
+  mcpClient?: string;
 }): Promise<void> {
   try {
     const today = new Date().toISOString().slice(0, 10);
@@ -890,6 +924,17 @@ export async function recordTelemetryEvent(input: {
     const cleanPath = sanitizeMetricPath(input.path);
     const refHost = input.kind === 'pageview' ? normalizeRefererHost(input.referer) : '';
     const cleanTool = input.tool?.trim().slice(0, 64) || '';
+    const agentLabel = input.kind === 'mcp' ? classifyMcpAgentLabel(input.mcpClient, uaClean) : '';
+    const recentEntry: McpRecentCall | null =
+      input.kind === 'mcp'
+        ? {
+            ts: new Date().toISOString(),
+            agent_id: allHash ? `agt_${allHash.slice(0, 8)}` : 'agt_local',
+            client: agentLabel,
+            ua: uaClean.slice(0, 96) || 'none',
+            tool: cleanTool || 'mcp:rpc'
+          }
+        : null;
 
     if (redisConfig()) {
       const cmds: (string | number)[][] = [
@@ -912,6 +957,13 @@ export async function recordTelemetryEvent(input: {
       if (cleanTool) {
         cmds.push(['HINCRBY', 'okship:metrics:mcp_tools', cleanTool, 1]);
       }
+      if (agentLabel) {
+        cmds.push(['HINCRBY', 'okship:metrics:mcp_clients', agentLabel, 1]);
+      }
+      if (recentEntry) {
+        cmds.push(['LPUSH', 'okship:metrics:mcp_recent', JSON.stringify(recentEntry)]);
+        cmds.push(['LTRIM', 'okship:metrics:mcp_recent', 0, 24]);
+      }
       await rpipeline(cmds);
       return;
     }
@@ -931,6 +983,11 @@ export async function recordTelemetryEvent(input: {
     if (cleanPath) m.paths.set(cleanPath, (m.paths.get(cleanPath) ?? 0) + 1);
     if (refHost) m.referers.set(refHost, (m.referers.get(refHost) ?? 0) + 1);
     if (cleanTool) m.mcpTools.set(cleanTool, (m.mcpTools.get(cleanTool) ?? 0) + 1);
+    if (agentLabel) m.mcpClients.set(agentLabel, (m.mcpClients.get(agentLabel) ?? 0) + 1);
+    if (recentEntry) {
+      m.mcpRecent.unshift(recentEntry);
+      m.mcpRecent = m.mcpRecent.slice(0, 25);
+    }
   } catch {
     // Telemetry is strictly best-effort and never breaks user flows
   }
@@ -958,7 +1015,9 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
       ['HGETALL', 'okship:metrics:referers'],
       ['HGETALL', 'okship:metrics:mcp_tools'],
       ['HLEN', 'okship:waitlist'],
-      ['HLEN', 'okship:users_by_email']
+      ['HLEN', 'okship:users_by_email'],
+      ['HGETALL', 'okship:metrics:mcp_clients'],
+      ['LRANGE', 'okship:metrics:mcp_recent', 0, 19]
     ]);
     if (res) {
       const totalsRaw = parseRedisHash(res[0]);
@@ -966,6 +1025,16 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
       const referersClean = Object.fromEntries(
         Object.entries(parseRedisHash(res[6])).filter(([k]) => !isInternalPreviewHost(k))
       );
+      const recentRaw = Array.isArray(res[11]) ? res[11] : [];
+      const mcpRecent: McpRecentCall[] = recentRaw
+        .map((item) => {
+          try {
+            return typeof item === 'string' ? (JSON.parse(item) as McpRecentCall) : null;
+          } catch {
+            return null;
+          }
+        })
+        .filter((x): x is McpRecentCall => x !== null);
       return {
         backend: 'upstash-redis',
         generated_at: new Date().toISOString(),
@@ -978,7 +1047,9 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
         today_totals: { ...emptyCounts(), ...(todayRaw as Partial<Record<TelemetryEventKind, number>>) },
         top_paths: topSorted(parseRedisHash(res[5]), 15),
         top_referers: topSorted(referersClean, 15),
-        mcp_tools: topSorted(parseRedisHash(res[7]), 10)
+        mcp_tools: topSorted(parseRedisHash(res[7]), 10),
+        mcp_clients: topSorted(parseRedisHash(res[10]), 15),
+        mcp_recent: mcpRecent
       };
     }
   }
@@ -997,6 +1068,8 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
     today_totals: { ...(m.daily.get(today) ?? emptyCounts()) },
     top_paths: topSorted(Object.fromEntries(m.paths), 15),
     top_referers: topSorted(Object.fromEntries(m.referers), 15),
-    mcp_tools: topSorted(Object.fromEntries(m.mcpTools), 10)
+    mcp_tools: topSorted(Object.fromEntries(m.mcpTools), 10),
+    mcp_clients: topSorted(Object.fromEntries(m.mcpClients), 15),
+    mcp_recent: [...m.mcpRecent]
   };
 }
