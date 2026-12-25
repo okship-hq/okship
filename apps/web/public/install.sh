@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-VERSION="${OKSHIP_VERSION:-0.1.2}"
+VERSION="${OKSHIP_VERSION:-0.2.0}"
 URL="https://github.com/okship-hq/okship/releases/download/v${VERSION}/okship-${VERSION}.tgz"
 
 if ! command -v node >/dev/null 2>&1; then

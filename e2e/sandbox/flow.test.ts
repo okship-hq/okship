@@ -561,20 +561,49 @@ describe('sandbox E2E flow', () => {
     expect(wRes.envelope.data?.still_open).toBe(true);
   });
 
-  it('verifies generated billing webhook rejects forged Stripe signatures and accepts valid HMAC', async () => {
+  it('verifies v0.2.0 full SaaS backend loop (Better Auth tables, billing webhook DB sync, portal, checkout button, leads)', async () => {
     const root = makeTmp();
     const store = createMemorySecretStore();
     await cmdInit({ cwd: root, secretStore: store }, { slug: 'bill-check', domain: 'bill.example.com' });
     const dir = path.join(root, 'bill-check');
+
+    // Recommended order: db -> auth -> billing -> ui -> email
+    await cmdAdd({ cwd: dir, secretStore: store }, { module: 'db' });
+    await cmdAdd({ cwd: dir, secretStore: store }, { module: 'auth' });
     await cmdAdd({ cwd: dir, secretStore: store }, { module: 'billing', provider: 'stripe' });
-    const src = fs.readFileSync(path.join(dir, 'src/lib/billing.ts'), 'utf8');
-    expect(src).toContain('timingSafeEqual');
-    expect(src).toContain('Invalid Stripe signature');
-    expect(src).toContain('api.paddle.com');
-    expect(src).toContain('api.creem.io');
-    const authRes = await cmdAdd({ cwd: dir, secretStore: store }, { module: 'auth' });
-    expect(authRes.exitCode).toBe(EXIT_CODES.OK);
-    const loginSrc = fs.readFileSync(path.join(dir, 'src/components/SocialSignInButtons.tsx'), 'utf8');
-    expect(loginSrc).toContain("method: 'POST'");
+    await cmdAdd({ cwd: dir, secretStore: store }, { module: 'ui' });
+    await cmdAdd({ cwd: dir, secretStore: store }, { module: 'email' });
+
+    const schemaSrc = fs.readFileSync(path.join(dir, 'src/db/schema.ts'), 'utf8');
+    for (const tbl of ['export const user', 'export const session', 'export const account', 'export const verification', 'export const subscriptions', 'export const orders', 'export const webhookEvents', 'export const leads']) {
+      expect(schemaSrc).toContain(tbl);
+    }
+
+    const authSrc = fs.readFileSync(path.join(dir, 'src/lib/auth.ts'), 'utf8');
+    expect(authSrc).toContain('drizzleAdapter');
+    expect(fs.readFileSync(path.join(dir, 'src/components/SocialSignInButtons.tsx'), 'utf8')).toContain("method: 'POST'");
+    expect(fs.readFileSync(path.join(dir, 'src/components/AuthForm.tsx'), 'utf8')).toContain('/api/auth/sign-up/email');
+    expect(fs.readFileSync(path.join(dir, 'src/components/SignOutButton.tsx'), 'utf8')).toContain('/api/auth/sign-out');
+
+    const billingSrc = fs.readFileSync(path.join(dir, 'src/lib/billing.ts'), 'utf8');
+    expect(billingSrc).toContain('timingSafeEqual');
+    expect(billingSrc).toContain('Invalid Stripe signature');
+    expect(billingSrc).toContain('createBillingPortalUrl');
+    expect(billingSrc).toContain('normalizeWebhookEvent');
+    expect(billingSrc).toContain('api.paddle.com');
+    expect(billingSrc).toContain('api.creem.io');
+
+    const entSrc = fs.readFileSync(path.join(dir, 'src/lib/entitlements.ts'), 'utf8');
+    expect(entSrc).toContain('webhookEvents');
+    expect(entSrc).toContain('onConflictDoUpdate');
+    expect(entSrc).toContain('getUserEntitlement');
+
+    const webhookSrc = fs.readFileSync(path.join(dir, 'src/app/api/webhooks/billing/route.ts'), 'utf8');
+    expect(webhookSrc).toContain('syncBillingEventToDb');
+    expect(fs.existsSync(path.join(dir, 'src/app/api/billing/portal/route.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/app/api/billing/status/route.ts'))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'src/components/CheckoutButton.tsx'), 'utf8')).toContain('/api/billing/checkout');
+    expect(fs.readFileSync(path.join(dir, 'src/app/api/leads/route.ts'), 'utf8')).toContain('onConflictDoNothing');
+    expect(fs.readFileSync(path.join(dir, 'src/lib/email.ts'), 'utf8')).toContain('sendWelcomeEmail');
   });
 });

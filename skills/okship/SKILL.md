@@ -14,7 +14,7 @@ okship init <slug> --json
 okship doctor --json
 okship plan --json
 ```
-*(Or install directly via `npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.2/okship-0.1.2.tgz`.)*
+*(Or install directly via `npm install -g https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz`.)*
 
 ## Non-Negotiable Rules
 1. **Always pass `--json`** (or use the `okship_*` MCP tools) and parse the `okship: "1"` envelope.
@@ -44,12 +44,12 @@ okship plan --json
 
 ## Standard Launch Workflow
 1. `okship init <slug> --brand "Brand" --domain "app.example.com" --json`
-2. Add only the modules needed (all free during beta):
-   - `okship add ui --json` (landing sections, pricing, FAQ)
-   - `okship add db --json` (Neon Postgres + Drizzle schema)
-   - `okship add auth --json` (Better Auth: GitHub/Google/Email)
-   - `okship add billing --provider stripe --json` (or `paddle` | `creem`)
-   - `okship add email --json` (Resend)
+2. Add only the modules needed (recommended order: `db` → `auth` → `billing` → `ui` → `email` → `blog`, all free during beta):
+   - `okship add db --json` (Neon Postgres + Drizzle: Better Auth tables, subscriptions, orders, webhook idempotency, leads)
+   - `okship add auth --json` (Better Auth: Email/Password + GitHub/Google OAuth + sign-out + dashboard billing bar)
+   - `okship add billing --provider stripe --json` (or `paddle` | `creem` — Checkout, HMAC webhooks → DB sync, Billing Portal, `getUserEntitlement`)
+   - `okship add ui --json` (landing sections, pricing wired to CheckoutButton, lead capture form + `/api/leads`, FAQ)
+   - `okship add email --json` (Resend + welcome & payment receipt templates)
    - `okship add blog --json` (SEO + Article JSON-LD)
 3. `okship doctor --json`
 4. `okship connect vercel --json` → STOP, show `gate.url` verbatim, wait for user reply → `okship wait <id> --json`

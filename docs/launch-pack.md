@@ -1,13 +1,13 @@
-# okship v0.1.0 — Launch Pack (Free Beta)
+# okship v0.2.0 — Launch Pack (Free Beta)
 
-> All facts below were live-verified on 2026-12-24:
-> - Website: `https://okship.vyrakit.com` (self-audit: **100/100 Grade A**, 23/23 checks)
+> All facts below were live-verified on 2026-12-25:
+> - Website: `https://okship.vyrakit.com` (self-audit: **100/100 Grade A**, 23/23 checks; Upstash Redis persistence)
 > - Live comparison: `https://okship.vyrakit.com/vs/shipfast` (`shipfa.st` scored **77/100 Grade C**, 18/23 checks)
 > - Official MCP Registry: **`io.github.okship-hq/okship`** (`v0.1.0`, `active`)
 > - Remote read-only MCP: `https://okship.vyrakit.com/mcp`
 > - Agent Skill: `npx skills add okship-hq/okship`
 > - 1-line CLI + stdio MCP installer: `curl -fsSL https://okship.vyrakit.com/install.sh | sh`
-> - GitHub Release tarball: `https://github.com/okship-hq/okship/releases/download/v0.1.0/okship-0.1.0.tgz`
+> - GitHub Release tarball: `https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz`
 > - GitHub repo: `https://github.com/okship-hq/okship` (MIT)
 
 ---
@@ -66,7 +66,9 @@ It's live on the official MCP Registry as `io.github.okship-hq/okship` and insta
 - `curl -fsSL https://okship.vyrakit.com/install.sh | sh` (standalone GitHub Release tarball)
 - `npx skills add okship-hq/okship`
 
-Honest caveats: v0.1.0 beta, local file store on the hosted web console until Neon + GitHub OAuth are configured, and billing/email/blog module templates are scaffolds that still need your provider keys. Would love feedback on the gate protocol and exit codes.
+okship also generates modular SaaS backend blocks (`okship add db|auth|billing|ui|email|blog`): Better Auth canonical 4-table Drizzle Postgres schema (email/password + OAuth + sign-out), Stripe/Paddle/Creem checkout + HMAC-SHA256 webhook verification with idempotent Postgres subscription/order sync + Billing Portal + `getUserEntitlement()`, and lead capture (`/api/leads`).
+
+Honest caveats: v0.2.0 beta; hosted audits/badges/waitlist persist in Upstash Redis, while the optional cloud `/console` OAuth login isn't enabled yet (local `127.0.0.1` approval gates work out of the box), and CLI distribution currently uses GitHub Release tarballs via `install.sh` pending npm publishing. Would love feedback on the gate protocol, exit codes, and generated SaaS backend loop.
 ```
 
 ---

@@ -150,7 +150,7 @@ Ship my app; only stop and give me the approval URL verbatim when human authoriz
 ## Install
 \`\`\`bash
 curl -fsSL https://okship.vyrakit.com/install.sh | sh
-# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.2/okship-0.1.2.tgz
+# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz
 \`\`\`
 
 ## Step-by-step
@@ -182,7 +182,7 @@ Every CLI command (\`--json\`), MCP tool (\`structuredContent\`), and HTTP endpo
   "next": [{ "cmd": "okship audit --json", "why": "Verify launch readiness", "auto": true }],
   "warnings": [],
   "error": null,
-  "meta": { "duration_ms": 120, "cli_version": "0.1.2", "dry_run": false }
+  "meta": { "duration_ms": 120, "cli_version": "0.2.0", "dry_run": false }
 }
 \`\`\`
 

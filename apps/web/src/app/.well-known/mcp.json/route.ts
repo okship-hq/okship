@@ -10,7 +10,7 @@ export function GET() {
       local: {
         transport: 'stdio',
         install: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh',
-        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.1.2/okship-0.1.2.tgz',
+        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz',
         command: 'okship',
         args: ['mcp']
       },
