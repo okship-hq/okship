@@ -78,6 +78,10 @@ export const config = {
 export async function headers() {
   return [
     {
+      source: '/llms.txt',
+      headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }]
+    },
+    {
       source: '/(.*)',
       headers: [
         { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },

@@ -462,7 +462,7 @@ export function CreditsCard() {
   } else if (moduleName === 'ai') {
     envEntries['OPENROUTER_API_KEY'] = '';
     envEntries['OPENAI_API_KEY'] = '';
-    envEntries['AI_MODEL'] = 'deepseek/deepseek-chat-v3-0324';
+    envEntries['AI_MODEL'] = 'openrouter/free';
 
     files.push({
       rel: joinPosix(ctx.srcPrefix, 'lib/ai.ts'),
@@ -470,7 +470,8 @@ export function CreditsCard() {
   const encoder = new TextEncoder();
   const openrouterKey = process.env.OPENROUTER_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.AI_MODEL || (openrouterKey ? 'deepseek/deepseek-chat-v3-0324' : 'gpt-4o-mini');
+  const model = process.env.AI_MODEL || (openrouterKey ? 'openrouter/free' : 'gpt-4o-mini');
+  const maxTokens = Number(process.env.AI_MAX_TOKENS || 1024);
 
   const endpoint = openrouterKey
     ? 'https://openrouter.ai/api/v1/chat/completions'
@@ -503,15 +504,17 @@ export function CreditsCard() {
     body: JSON.stringify({
       model,
       stream: true,
+      max_tokens: maxTokens,
       messages: [
-        { role: 'system', content: 'You are a concise, helpful assistant inside ${ctx.brand}.' },
+        { role: 'system', content: 'You are a concise, helpful assistant inside ${ctx.brand}. Answer directly without lengthy preamble.' },
         { role: 'user', content: prompt }
       ]
     })
   });
 
   if (!upstream.ok || !upstream.body) {
-    throw new Error(\`AI provider returned HTTP \${upstream.status}\`);
+    const errText = await upstream.text().catch(() => '');
+    throw new Error(\`AI provider returned HTTP \${upstream.status}\${errText ? ': ' + errText.slice(0, 180) : ''}\`);
   }
 
   const reader = upstream.body.getReader();
@@ -575,7 +578,7 @@ export async function GET(req: NextRequest) {
 ${authGuard}  void userId;
   return NextResponse.json({
     enabled: true,
-    model: process.env.AI_MODEL || (process.env.OPENROUTER_API_KEY ? 'deepseek/deepseek-chat-v3-0324' : 'gpt-4o-mini'),
+    model: process.env.AI_MODEL || (process.env.OPENROUTER_API_KEY ? 'openrouter/free' : 'gpt-4o-mini'),
     live: Boolean(process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY)
   });
 }

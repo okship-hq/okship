@@ -5,7 +5,7 @@ export function proxy(req: NextRequest) {
   const accept = req.headers.get('accept') ?? '';
   if (accept.includes('text/markdown') && pathname === '/') {
     const url = req.nextUrl.clone();
-    url.pathname = '/llms.txt';
+    url.pathname = '/api/llms';
     return NextResponse.rewrite(url);
   }
   const res = NextResponse.next();
