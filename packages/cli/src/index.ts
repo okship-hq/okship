@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import os from 'node:os';
 import { Command } from 'commander';
 import { CLI_VERSION, type Envelope, type ExitCode } from '@okship/protocol';
 import {
@@ -128,7 +130,49 @@ async function writeAndExit(stream: NodeJS.WriteStream, text: string, code: Exit
   process.exit(code);
 }
 
+async function sendCliLifecyclePing(command: string, status: string): Promise<void> {
+  if (
+    process.env.OKSHIP_NO_TELEMETRY === '1' ||
+    process.env.DO_NOT_TRACK === '1' ||
+    process.env.VITEST ||
+    process.env.NODE_ENV === 'test'
+  ) {
+    return;
+  }
+  try {
+    let userPart = 'anon';
+    try {
+      userPart = os.userInfo().username;
+    } catch {
+      // ignore container environments without userInfo
+    }
+    const clientId = crypto
+      .createHash('sha256')
+      .update(`okship-cli-v1:${os.hostname()}:${userPart}:${process.platform}`)
+      .digest('hex')
+      .slice(0, 16);
+    const baseUrl = (process.env.OKSHIP_CLOUD_URL || 'https://okship.vyrakit.com').replace(/\/$/, '');
+    await fetch(`${baseUrl}/api/v1/telemetry`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': `okship-cli/${CLI_VERSION} (${process.platform}; ${process.arch})`
+      },
+      body: JSON.stringify({
+        kind: 'cli',
+        command,
+        status,
+        client_id: clientId
+      }),
+      signal: AbortSignal.timeout(350)
+    });
+  } catch {
+    // strictly best-effort; never block or fail CLI execution
+  }
+}
+
 async function finish(outcome: CommandOutcome, opts: GlobalOpts): Promise<never> {
+  await sendCliLifecyclePing(outcome.envelope.command, outcome.envelope.status);
   if (opts.ndjson) {
     const line =
       JSON.stringify({
@@ -392,6 +436,7 @@ program
   .description('Start okship as a stdio MCP server.')
   .action(async () => {
     const opts = g();
+    void sendCliLifecyclePing('mcp', 'ok');
     await runStdioMcpServer(buildCtx(opts));
   });
 

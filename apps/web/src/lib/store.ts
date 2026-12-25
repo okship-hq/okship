@@ -748,6 +748,34 @@ export async function checkRateLimit(
 
 export type TelemetryEventKind = 'pageview' | 'mcp' | 'audit' | 'badge' | 'cli' | 'markdown';
 
+export type LifecycleActorType = 'directory_probe' | 'ai_agent' | 'cli_user' | 'web_human';
+
+export type LifecycleStage = 1 | 2 | 3 | 4;
+
+export interface ActorLifecycle {
+  actor_id: string;
+  actor_type: LifecycleActorType;
+  label: string;
+  max_stage: LifecycleStage;
+  first_seen_at: string;
+  last_seen_at: string;
+  total_events: number;
+  real_actions: number;
+  journey: string[];
+}
+
+export interface LifecycleFunnelSummary {
+  directory_probes: number;
+  real_actors_total: number;
+  stage_1_browse_only: number;
+  stage_2_active_trial: number;
+  stage_3_scaffold_or_cli: number;
+  stage_4_deep_multi_step: number;
+  reached_stage_2_plus: number;
+  reached_stage_3_plus: number;
+  actors: ActorLifecycle[];
+}
+
 export interface McpRecentCall {
   ts: string;
   agent_id: string;
@@ -771,6 +799,7 @@ export interface TelemetrySummary {
   mcp_tools: Array<{ key: string; count: number }>;
   mcp_clients: Array<{ key: string; count: number }>;
   mcp_recent: McpRecentCall[];
+  lifecycle: LifecycleFunnelSummary;
 }
 
 interface MemoryMetricsShape {
@@ -784,6 +813,7 @@ interface MemoryMetricsShape {
   mcpTools: Map<string, number>;
   mcpClients: Map<string, number>;
   mcpRecent: McpRecentCall[];
+  actors: Map<string, ActorLifecycle>;
 }
 
 const gMetrics = globalThis as unknown as { __okshipMetrics?: MemoryMetricsShape };
@@ -799,10 +829,34 @@ function memMetrics(): MemoryMetricsShape {
       referers: new Map(),
       mcpTools: new Map(),
       mcpClients: new Map(),
-      mcpRecent: []
+      mcpRecent: [],
+      actors: new Map()
     };
   }
   return gMetrics.__okshipMetrics;
+}
+
+const DIRECTORY_PROBE_PATTERNS = [
+  'mcpbeat',
+  'mcp-observatory',
+  'mcpobservatory',
+  'glama',
+  'smithery',
+  'pulsemcp',
+  'uptime',
+  'pingdom',
+  'statuscake',
+  'headlesschrome',
+  'googlebot',
+  'bingbot',
+  'yandexbot',
+  'ahrefsbot',
+  'semrushbot'
+];
+
+function isDirectoryOrHealthProbe(clientLabel: string, ua: string): boolean {
+  const hay = `${clientLabel} ${ua}`.toLowerCase();
+  return DIRECTORY_PROBE_PATTERNS.some((p) => hay.includes(p));
 }
 
 function classifyMcpAgentLabel(mcpClient?: string, ua?: string | null): string {
@@ -822,6 +876,180 @@ function classifyMcpAgentLabel(mcpClient?: string, ua?: string | null): string {
   if (low.includes('go-http-client')) return raw.split(' ')[0]?.slice(0, 40) || 'go-mcp-client';
   if (low.includes('curl')) return raw.split(' ')[0]?.slice(0, 40) || 'curl';
   return raw.slice(0, 48);
+}
+
+function classifyWebLabel(ua: string): string {
+  const low = ua.toLowerCase();
+  if (low.includes('okship-cli')) return ua.slice(0, 48);
+  if (low.includes('edg/')) return 'Edge Browser';
+  if (low.includes('chrome/') && !low.includes('chromium')) return 'Chrome Browser';
+  if (low.includes('safari/') && !low.includes('chrome')) return 'Safari Browser';
+  if (low.includes('firefox/')) return 'Firefox Browser';
+  if (low.includes('curl')) return 'curl CLI';
+  return ua.split(' ')[0]?.slice(0, 36) || 'Web Visitor';
+}
+
+function computeEventStageAndStep(input: {
+  kind: TelemetryEventKind;
+  cleanPath: string;
+  cleanTool: string;
+  targetHint?: string;
+}): { stage: LifecycleStage; isRealAction: boolean; stepLabel: string } {
+  const hint = input.targetHint ? `(${input.targetHint})` : '';
+  if (input.kind === 'cli') {
+    const cmd = input.cleanTool.replace(/^cli:/, '') || 'run';
+    if (cmd === 'deploy' || cmd === 'connect' || cmd === 'login' || cmd === 'launch' || cmd.startsWith('db') || cmd.startsWith('billing')) {
+      return { stage: 4, isRealAction: true, stepLabel: `cli:${cmd}` };
+    }
+    return { stage: 3, isRealAction: true, stepLabel: `cli:${cmd}` };
+  }
+  if (input.kind === 'audit') {
+    const dom = input.cleanPath.replace(/^\/report\//, '') || 'site';
+    return { stage: 2, isRealAction: true, stepLabel: `web:audit(${dom})` };
+  }
+  if (input.kind === 'mcp') {
+    if (input.cleanTool === 'tool:generate_launch_files') {
+      return { stage: 3, isRealAction: true, stepLabel: `${input.cleanTool}${hint}` };
+    }
+    if (input.cleanTool.startsWith('tool:')) {
+      return { stage: 2, isRealAction: true, stepLabel: `${input.cleanTool}${hint}` };
+    }
+    return { stage: 1, isRealAction: false, stepLabel: input.cleanTool || 'mcp:rpc' };
+  }
+  if (input.kind === 'pageview') {
+    if (input.cleanPath === '/demo' || input.cleanPath.startsWith('/approve') || input.cleanPath.startsWith('/device')) {
+      return {
+        stage: input.cleanPath === '/demo' ? 2 : 4,
+        isRealAction: true,
+        stepLabel: `web:${input.cleanPath}`
+      };
+    }
+    return { stage: 1, isRealAction: false, stepLabel: `web:${input.cleanPath || '/'}` };
+  }
+  if (input.kind === 'markdown') {
+    return { stage: 1, isRealAction: false, stepLabel: `doc:${input.cleanPath}` };
+  }
+  return { stage: 1, isRealAction: false, stepLabel: `badge:${input.cleanPath}` };
+}
+
+function mergeActorEvent(
+  existing: ActorLifecycle | null,
+  params: {
+    actorId: string;
+    actorType: LifecycleActorType;
+    label: string;
+    stage: LifecycleStage;
+    isRealAction: boolean;
+    stepLabel: string;
+    nowIso: string;
+  }
+): ActorLifecycle {
+  const prevReal = existing?.real_actions ?? 0;
+  const nextReal = prevReal + (params.isRealAction ? 1 : 0);
+  let nextStage: LifecycleStage = Math.max(existing?.max_stage ?? 1, params.stage) as LifecycleStage;
+  // Promote to Stage 4 (Deep Usage) once a real non-probe actor performs 3+ active tool/CLI actions
+  if (params.actorType !== 'directory_probe' && nextReal >= 3 && nextStage < 4) {
+    nextStage = 4;
+  }
+  // If an actor initially looked like a probe at handshake, but now calls a real tool, promote actor_type to ai_agent
+  let nextType: LifecycleActorType = existing?.actor_type ?? params.actorType;
+  if (nextType === 'directory_probe' && params.isRealAction) {
+    nextType = 'ai_agent';
+  } else if (nextType === 'web_human' && params.actorType === 'cli_user') {
+    nextType = 'cli_user';
+  }
+
+  const journey = [...(existing?.journey ?? [])];
+  if (journey[journey.length - 1] !== params.stepLabel) {
+    journey.push(params.stepLabel);
+  }
+  const trimmedJourney = journey.slice(-7);
+
+  return {
+    actor_id: params.actorId,
+    actor_type: nextType,
+    label:
+      params.label && params.label !== 'unknown-agent' && params.label !== 'Web Visitor'
+        ? params.label
+        : existing?.label || params.label,
+    max_stage: nextStage,
+    first_seen_at: existing?.first_seen_at ?? params.nowIso,
+    last_seen_at: params.nowIso,
+    total_events: (existing?.total_events ?? 0) + 1,
+    real_actions: nextReal,
+    journey: trimmedJourney
+  };
+}
+
+function summarizeLifecycle(
+  actorsList: ActorLifecycle[],
+  mcpRecentFallback: McpRecentCall[]
+): LifecycleFunnelSummary {
+  const byId = new Map<string, ActorLifecycle>();
+  for (const a of actorsList) {
+    byId.set(a.actor_id, a);
+  }
+  // Hydrate any historical mcp_recent entries recorded before actor hash existed
+  for (const ev of [...mcpRecentFallback].reverse()) {
+    if (!byId.has(ev.agent_id)) {
+      const isProbe = isDirectoryOrHealthProbe(ev.client, ev.ua);
+      const isTool = ev.tool.startsWith('tool:');
+      byId.set(ev.agent_id, {
+        actor_id: ev.agent_id,
+        actor_type: isProbe && !isTool ? 'directory_probe' : 'ai_agent',
+        label: ev.client,
+        max_stage: ev.tool === 'tool:generate_launch_files' ? 3 : isTool ? 2 : 1,
+        first_seen_at: ev.ts,
+        last_seen_at: ev.ts,
+        total_events: 1,
+        real_actions: isTool ? 1 : 0,
+        journey: [ev.tool]
+      });
+    }
+  }
+
+  const all = [...byId.values()];
+  let directory_probes = 0;
+  let stage_1_browse_only = 0;
+  let stage_2_active_trial = 0;
+  let stage_3_scaffold_or_cli = 0;
+  let stage_4_deep_multi_step = 0;
+
+  for (const a of all) {
+    if (a.actor_type === 'directory_probe') {
+      directory_probes += 1;
+      continue;
+    }
+    if (a.max_stage === 1) stage_1_browse_only += 1;
+    else if (a.max_stage === 2) stage_2_active_trial += 1;
+    else if (a.max_stage === 3) stage_3_scaffold_or_cli += 1;
+    else stage_4_deep_multi_step += 1;
+  }
+
+  const real_actors_total =
+    stage_1_browse_only + stage_2_active_trial + stage_3_scaffold_or_cli + stage_4_deep_multi_step;
+
+  const sorted = all
+    .sort((a, b) => {
+      const aProbe = a.actor_type === 'directory_probe' ? 1 : 0;
+      const bProbe = b.actor_type === 'directory_probe' ? 1 : 0;
+      if (aProbe !== bProbe) return aProbe - bProbe;
+      if (b.max_stage !== a.max_stage) return b.max_stage - a.max_stage;
+      return b.last_seen_at.localeCompare(a.last_seen_at);
+    })
+    .slice(0, 25);
+
+  return {
+    directory_probes,
+    real_actors_total,
+    stage_1_browse_only,
+    stage_2_active_trial,
+    stage_3_scaffold_or_cli,
+    stage_4_deep_multi_step,
+    reached_stage_2_plus: stage_2_active_trial + stage_3_scaffold_or_cli + stage_4_deep_multi_step,
+    reached_stage_3_plus: stage_3_scaffold_or_cli + stage_4_deep_multi_step,
+    actors: sorted
+  };
 }
 
 function isInternalPreviewHost(host: string): boolean {
@@ -853,6 +1081,7 @@ function normalizeRefererHost(referer?: string | null): string {
 function sanitizeMetricPath(rawPath?: string): string {
   if (!rawPath) return '';
   const cleaned = rawPath.split('?')[0]?.trim().slice(0, 100) || '/';
+  if (cleaned.startsWith('cli:')) return cleaned;
   return cleaned.startsWith('/') || cleaned.includes('.') ? cleaned : `/${cleaned}`;
 }
 
@@ -872,6 +1101,28 @@ function parseRedisHash(raw: unknown): Record<string, number> {
       const n = Number(v ?? 0);
       out[k] = Number.isFinite(n) ? n : 0;
     }
+  }
+  return out;
+}
+
+function parseRedisActorHash(raw: unknown): ActorLifecycle[] {
+  const out: ActorLifecycle[] = [];
+  if (!raw) return out;
+  const pushJson = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    try {
+      const parsed = JSON.parse(val) as ActorLifecycle;
+      if (parsed?.actor_id) out.push(parsed);
+    } catch {
+      // ignore malformed entry
+    }
+  };
+  if (Array.isArray(raw)) {
+    for (let i = 1; i < raw.length; i += 2) pushJson(raw[i]);
+    return out;
+  }
+  if (typeof raw === 'object') {
+    for (const v of Object.values(raw as Record<string, unknown>)) pushJson(v);
   }
   return out;
 }
@@ -909,39 +1160,95 @@ export async function recordTelemetryEvent(input: {
   ua?: string | null;
   tool?: string;
   mcpClient?: string;
+  targetHint?: string;
+  clientId?: string;
 }): Promise<void> {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
     const ipClean = (input.ip ?? '').split(',')[0]?.trim() || '';
     const uaClean = (input.ua ?? '').slice(0, 160);
-    const isRealVisitor = Boolean(ipClean && ipClean !== 'local' && ipClean !== '127.0.0.1' && ipClean !== '::1');
-    const allHash = isRealVisitor
-      ? crypto.createHash('sha256').update(`okship-uv-all:${ipClean}:${uaClean}`).digest('hex').slice(0, 20)
-      : '';
-    const dayHash = isRealVisitor
-      ? crypto.createHash('sha256').update(`okship-uv-day:${today}:${ipClean}:${uaClean}`).digest('hex').slice(0, 20)
-      : '';
+    const isRealNetwork = Boolean(ipClean && ipClean !== 'local' && ipClean !== '127.0.0.1' && ipClean !== '::1');
+    const seed = input.clientId ? `cli:${input.clientId}` : `${ipClean}:${uaClean}`;
+    const allHash =
+      isRealNetwork || input.clientId
+        ? crypto.createHash('sha256').update(`okship-uv-all:${seed}`).digest('hex').slice(0, 20)
+        : '';
+    const dayHash =
+      isRealNetwork || input.clientId
+        ? crypto.createHash('sha256').update(`okship-uv-day:${today}:${seed}`).digest('hex').slice(0, 20)
+        : '';
     const cleanPath = sanitizeMetricPath(input.path);
     const refHost = input.kind === 'pageview' ? normalizeRefererHost(input.referer) : '';
     const cleanTool = input.tool?.trim().slice(0, 64) || '';
     const agentLabel = input.kind === 'mcp' ? classifyMcpAgentLabel(input.mcpClient, uaClean) : '';
+
+    // Determine actor identity & lifecycle stage (skip passive badge image loads so third-party GitHub viewers don't pollute funnel)
+    const trackLifecycle = Boolean(allHash && input.kind !== 'badge');
+    const prefix = input.kind === 'cli' ? 'cli' : input.kind === 'mcp' || input.kind === 'markdown' ? 'agt' : 'usr';
+    const actorId = allHash ? `${prefix}_${allHash.slice(0, 8)}` : '';
+    const actorLabel =
+      input.kind === 'mcp'
+        ? agentLabel
+        : input.kind === 'cli'
+          ? classifyWebLabel(uaClean) || 'okship-cli'
+          : classifyWebLabel(uaClean);
+    const actorType: LifecycleActorType =
+      input.kind === 'cli'
+        ? 'cli_user'
+        : isDirectoryOrHealthProbe(actorLabel, uaClean)
+          ? 'directory_probe'
+          : input.kind === 'mcp' || input.kind === 'markdown'
+            ? 'ai_agent'
+            : 'web_human';
+    const stageInfo = computeEventStageAndStep({
+      kind: input.kind,
+      cleanPath,
+      cleanTool,
+      targetHint: input.targetHint
+    });
+
     const recentEntry: McpRecentCall | null =
       input.kind === 'mcp'
         ? {
-            ts: new Date().toISOString(),
-            agent_id: allHash ? `agt_${allHash.slice(0, 8)}` : 'agt_local',
+            ts: nowIso,
+            agent_id: actorId || 'agt_local',
             client: agentLabel,
             ua: uaClean.slice(0, 96) || 'none',
-            tool: cleanTool || 'mcp:rpc'
+            tool: stageInfo.stepLabel
           }
         : null;
 
     if (redisConfig()) {
+      let existingActor: ActorLifecycle | null = null;
+      if (trackLifecycle && actorId) {
+        const rawExisting = await rcmd<string>('HGET', 'okship:lifecycle:actors', actorId);
+        if (rawExisting) {
+          try {
+            existingActor = JSON.parse(rawExisting) as ActorLifecycle;
+          } catch {
+            existingActor = null;
+          }
+        }
+      }
+      const nextActor =
+        trackLifecycle && actorId
+          ? mergeActorEvent(existingActor, {
+              actorId,
+              actorType,
+              label: actorLabel,
+              stage: stageInfo.stage,
+              isRealAction: stageInfo.isRealAction,
+              stepLabel: stageInfo.stepLabel,
+              nowIso
+            })
+          : null;
+
       const cmds: (string | number)[][] = [
         ['HINCRBY', 'okship:metrics:totals', input.kind, 1],
         ['HINCRBY', `okship:metrics:daily:${today}`, input.kind, 1]
       ];
-      if (isRealVisitor) {
+      if (allHash) {
         cmds.push(['PFADD', 'okship:metrics:uv:all', allHash]);
         cmds.push(['PFADD', `okship:metrics:uv:${today}`, dayHash]);
         if (input.kind === 'mcp') {
@@ -963,6 +1270,9 @@ export async function recordTelemetryEvent(input: {
       if (recentEntry) {
         cmds.push(['LPUSH', 'okship:metrics:mcp_recent', JSON.stringify(recentEntry)]);
         cmds.push(['LTRIM', 'okship:metrics:mcp_recent', 0, 24]);
+      }
+      if (nextActor) {
+        cmds.push(['HSET', 'okship:lifecycle:actors', actorId, JSON.stringify(nextActor)]);
       }
       await rpipeline(cmds);
       return;
@@ -987,6 +1297,18 @@ export async function recordTelemetryEvent(input: {
     if (recentEntry) {
       m.mcpRecent.unshift(recentEntry);
       m.mcpRecent = m.mcpRecent.slice(0, 25);
+    }
+    if (trackLifecycle && actorId) {
+      const next = mergeActorEvent(m.actors.get(actorId) ?? null, {
+        actorId,
+        actorType,
+        label: actorLabel,
+        stage: stageInfo.stage,
+        isRealAction: stageInfo.isRealAction,
+        stepLabel: stageInfo.stepLabel,
+        nowIso
+      });
+      m.actors.set(actorId, next);
     }
   } catch {
     // Telemetry is strictly best-effort and never breaks user flows
@@ -1017,7 +1339,8 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
       ['HLEN', 'okship:waitlist'],
       ['HLEN', 'okship:users_by_email'],
       ['HGETALL', 'okship:metrics:mcp_clients'],
-      ['LRANGE', 'okship:metrics:mcp_recent', 0, 19]
+      ['LRANGE', 'okship:metrics:mcp_recent', 0, 19],
+      ['HGETALL', 'okship:lifecycle:actors']
     ]);
     if (res) {
       const totalsRaw = parseRedisHash(res[0]);
@@ -1035,6 +1358,7 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
           }
         })
         .filter((x): x is McpRecentCall => x !== null);
+      const actorsList = parseRedisActorHash(res[12]);
       return {
         backend: 'upstash-redis',
         generated_at: new Date().toISOString(),
@@ -1049,7 +1373,8 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
         top_referers: topSorted(referersClean, 15),
         mcp_tools: topSorted(parseRedisHash(res[7]), 10),
         mcp_clients: topSorted(parseRedisHash(res[10]), 15),
-        mcp_recent: mcpRecent
+        mcp_recent: mcpRecent,
+        lifecycle: summarizeLifecycle(actorsList, mcpRecent)
       };
     }
   }
@@ -1070,6 +1395,7 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
     top_referers: topSorted(Object.fromEntries(m.referers), 15),
     mcp_tools: topSorted(Object.fromEntries(m.mcpTools), 10),
     mcp_clients: topSorted(Object.fromEntries(m.mcpClients), 15),
-    mcp_recent: [...m.mcpRecent]
+    mcp_recent: [...m.mcpRecent],
+    lifecycle: summarizeLifecycle([...m.actors.values()], m.mcpRecent)
   };
 }

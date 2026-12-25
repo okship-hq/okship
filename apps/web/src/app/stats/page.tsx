@@ -13,6 +13,42 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://okship.vyrakit.com/stats' }
 };
 
+function stagePill(stage: 1 | 2 | 3 | 4, actorType: string) {
+  if (actorType === 'directory_probe') {
+    return (
+      <span className="rounded-full border border-[#3f4654] bg-[#1a1f29] px-2 py-0.5 font-mono-tabular text-[11px] text-[#98a1b0]">
+        Bot · Probe
+      </span>
+    );
+  }
+  if (stage === 4) {
+    return (
+      <span className="rounded-full border border-[#10b981]/60 bg-[#10b981]/20 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#6ee7b7]">
+        L4 · Deep Usage
+      </span>
+    );
+  }
+  if (stage === 3) {
+    return (
+      <span className="rounded-full border border-[#38bdf8]/50 bg-[#38bdf8]/15 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#7dd3fc]">
+        L3 · CLI / Codegen
+      </span>
+    );
+  }
+  if (stage === 2) {
+    return (
+      <span className="rounded-full border border-[#f59e0b]/50 bg-[#f59e0b]/15 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#fcd34d]">
+        L2 · Active Trial
+      </span>
+    );
+  }
+  return (
+    <span className="rounded-full border border-[#232832] bg-[#0b0d10] px-2 py-0.5 font-mono-tabular text-[11px] text-[#98a1b0]">
+      L1 · Browse Only
+    </span>
+  );
+}
+
 export default async function StatsPage() {
   const stats = await getTelemetrySummary();
   const totalInteractions =
@@ -96,6 +132,102 @@ export default async function StatsPage() {
               {LEADERBOARD_ENTRIES.length} public index reports · {stats.totals.audit} live on-demand audits · {stats.totals.badge} badge hits
             </div>
           </div>
+        </section>
+
+        {/* 4-Stage User & Agent Lifecycle Funnel */}
+        <section className="mt-6 rounded-2xl border border-[#10b981]/35 bg-[#111419] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-mono-tabular text-xs text-[#10b981]">
+                ● USER &amp; AGENT LIFECYCLE FUNNEL · BOTS SEPARATED FROM REAL USAGE
+              </div>
+              <h2 className="mt-1 text-lg font-semibold text-white">
+                Are visitors &amp; agents just looking, or deeply building?
+              </h2>
+            </div>
+            <div className="rounded-xl border border-[#232832] bg-[#0b0d10] px-3 py-1.5 font-mono-tabular text-xs text-[#98a1b0]">
+              Automated Directory Probes (excluded from funnel):{' '}
+              <strong className="text-white">{stats.lifecycle.directory_probes}</strong>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-[#232832] bg-[#0b0d10] p-4">
+              <div className="font-mono-tabular text-[11px] text-[#98a1b0]">L1 · Just Looking (Browse / Handshake)</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
+                {stats.lifecycle.stage_1_browse_only}
+              </div>
+              <div className="mt-1 text-[11px] text-[#667085]">
+                Read web pages, /SKILL.md, or MCP tools/list without running a tool yet
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#f59e0b]/35 bg-[#0b0d10] p-4">
+              <div className="font-mono-tabular text-[11px] text-[#fcd34d]">L2 · Active Trial (Ran Audit / Demo)</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
+                {stats.lifecycle.stage_2_active_trial}
+              </div>
+              <div className="mt-1 text-[11px] text-[#667085]">
+                Executed MCP audit_url / compare_urls, web live audit, or /demo
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#38bdf8]/40 bg-[#0b0d10] p-4">
+              <div className="font-mono-tabular text-[11px] text-[#7dd3fc]">L3 · Codegen &amp; CLI Scaffold</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
+                {stats.lifecycle.stage_3_scaffold_or_cli}
+              </div>
+              <div className="mt-1 text-[11px] text-[#667085]">
+                Ran npx okship-hq/cli (init, add, doctor, audit, mcp) or generate_launch_files
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#10b981]/50 bg-[#0b0d10] p-4">
+              <div className="font-mono-tabular text-[11px] text-[#6ee7b7]">L4 · Deep Multi-Step &amp; Deploy</div>
+              <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
+                {stats.lifecycle.stage_4_deep_multi_step}
+              </div>
+              <div className="mt-1 text-[11px] text-[#667085]">
+                3+ active tool/CLI runs, okship deploy/connect/db/billing, or human gate
+              </div>
+            </div>
+          </div>
+
+          {stats.lifecycle.actors.length > 0 && (
+            <div className="mt-5 overflow-x-auto border-t border-[#1d222c] pt-4">
+              <div className="mb-2 font-mono-tabular text-xs text-[#98a1b0]">
+                Per-Actor Lifecycle Journeys (chronological step progression)
+              </div>
+              <table className="w-full text-left font-mono-tabular text-xs">
+                <thead className="border-b border-[#1d222c] text-[11px] text-[#667085]">
+                  <tr>
+                    <th className="py-2 pr-3">Actor</th>
+                    <th className="py-2 pr-3">Client / Identity</th>
+                    <th className="py-2 pr-3">Stage</th>
+                    <th className="py-2 pr-3">Actions</th>
+                    <th className="py-2">Step-by-Step Journey</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1d222c] text-[#d4d4d8]">
+                  {stats.lifecycle.actors.map((a) => (
+                    <tr key={a.actor_id}>
+                      <td className="py-2 pr-3 text-[#6ee7b7]">{a.actor_id}</td>
+                      <td className="max-w-[210px] truncate py-2 pr-3 text-white" title={a.label}>
+                        {a.label}
+                      </td>
+                      <td className="py-2 pr-3">{stagePill(a.max_stage, a.actor_type)}</td>
+                      <td className="py-2 pr-3 text-[#98a1b0]">
+                        {a.real_actions} active / {a.total_events} total
+                      </td>
+                      <td className="py-2 text-[11px] text-[#98a1b0]">
+                        {a.journey.join(' → ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
         {/* Top Referrers & Top Pages */}

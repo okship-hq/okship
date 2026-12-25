@@ -635,5 +635,64 @@ export function createRemoteMcpServer(opts?: {
     })
   );
 
+  server.registerResource(
+    'remote-spec',
+    'okship://spec',
+    { title: 'okship v1 Protocol & Exit Codes', mimeType: 'application/json' },
+    async () => ({
+      contents: [
+        {
+          uri: 'okship://spec',
+          mimeType: 'application/json',
+          text: JSON.stringify(
+            {
+              protocol_version: '1',
+              commands: COMMAND_SPECS,
+              exit_codes: EXIT_CODE_TABLE,
+              error_codes: ERROR_CODE_LIST
+            },
+            null,
+            2
+          )
+        }
+      ]
+    })
+  );
+
+  server.registerResource(
+    'remote-quickstart',
+    'okship://quickstart',
+    { title: 'okship 1-Command AI SaaS Quickstart', mimeType: 'text/markdown' },
+    async () => ({
+      contents: [
+        {
+          uri: 'okship://quickstart',
+          mimeType: 'text/markdown',
+          text: `# okship Quickstart\n\n- Zero-install CLI: \`npx okship-hq/cli init my-saas --stack ai-saas --json\`\n- Homebrew: \`brew install okship-hq/tap/okship\`\n- Agent Skill: \`npx skills add okship-hq/okship\`\n- Live 100/100 Generated App: https://okship-showcase.vercel.app\n- 67-Site Leaderboard: https://okship.vyrakit.com/leaderboard\n`
+        }
+      ]
+    })
+  );
+
+  server.registerPrompt(
+    'audit-my-saas',
+    {
+      title: 'Audit a SaaS URL for AI discoverability & launch readiness',
+      description: 'Run okship 100-point deterministic audit on a public URL and generate drop-in fixes.',
+      argsSchema: { url: z.string().url() }
+    },
+    ({ url }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call audit_url on ${url}. Summarize the score and failing checks, then call generate_launch_files to produce ready-to-commit llms.txt, robots.txt, Markdown negotiation, security headers, and legal pages.`
+          }
+        }
+      ]
+    })
+  );
+
   return server;
 }
