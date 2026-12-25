@@ -1,128 +1,70 @@
 ---
-title: "Stop Letting AI Agents Ask for Your API Keys in Chat: Designing Exit-Code Approval Gates (and Testing with DeepSeek V3.2 for $0.005)"
-published: true
+title: I Audited 30 Top SaaS & AI Dev Sites with an Open-Source MCP Server (0 of 9 Boilerplates Got Grade A)
+published: false
+description: Deterministic 100-point audit of Vercel, Supabase, Cursor, OpenAI, Stripe, ShipFast & Makerkit — plus an MIT 1-command 9-module AI SaaS CLI built for Claude Code & Cursor.
 tags: mcp, ai, nextjs, opensource
-canonical_url: https://okship.vyrakit.com/docs/protocol
+canonical_url: https://okship.vyrakit.com/leaderboard
 ---
 
-AI coding agents (Claude Code, Codex CLI, Cursor, Gemini CLI, Antigravity) are now surprisingly good at writing Next.js routes, Drizzle schemas, and Tailwind UI.
+When you ship a SaaS in 2026, two things decide whether anyone finds or pays for your product:
 
-Yet the moment you ask an agent to actually **launch a SaaS to production**, the workflow breaks down in two predictable ways:
+1. **Can AI coding agents and AI search engines read your site?** (`/llms.txt`, `GPTBot`/`ClaudeBot`/`PerplexityBot` rules, JSON-LD, and `Accept: text/markdown` content negotiation.)
+2. **Can you pass payment processor onboarding and ship a real backend without spending two weekends on glue code?** (Auth + Magic Links, HMAC-verified webhooks, atomic AI credit metering, `/privacy`, `/terms`, `/refund`, and security headers.)
 
-1. **The secret leak trap**: the agent hits a missing credential and says *"Please paste your Vercel token / GitHub PAT / Stripe key here so I can deploy."*
-2. **The boilerplate mismatch**: traditional SaaS boilerplates (like ShipFast) were designed as static repo zips for humans reading docs and copying snippets — not as deterministic tools an AI agent can drive via `--json` or MCP.
+To see how the ecosystem actually stacks up, I ran **okship's deterministic 100-point audit engine** (zero LLM guesswork, 23 live HTTP checks from Vercel US `iad1` via our open-source remote MCP server `https://okship.vyrakit.com/mcp`) across **30 well-known SaaS boilerplates, AI dev tools, and developer infrastructure sites**.
 
-So we built **[okship](https://okship.vyrakit.com)** (MIT, open-source, free during beta): an agent-native SaaS launch control plane where AI runs `init → add → doctor → deploy → audit → launch`, and humans only approve auth and high-risk gates.
+*(For fairness, origins returning Cloudflare/WAF HTTP 403 bot challenges were excluded from the index.)*
 
-Here are the three engineering lessons we learned building and testing it with real models.
+## The Surprising Results
 
----
+Across the 29 external sites measured on **2026-12-25**:
 
-## Lesson 1: Never Put Tokens in Chat — Use an Ephemeral `127.0.0.1` Gate
+- **Overall average score**: `81.6 / 100` — only **6 out of 29 (21%)** achieved Grade A (`>= 90`): **Clerk (93), OpenRouter (93), Supabase (93), Vercel (93), Cursor (93), and Linear (92)**.
+- **Top dev infra teams already adopted AI discovery**: **Vercel, Supabase, Clerk, OpenRouter, Cal.com, Windsurf, Neon, and Resend** all scored **25/25** on AI Discoverability — serving both `/llms.txt` and `Accept: text/markdown`.
+- **0 out of 9 competing SaaS boilerplates hit Grade A** (average **`73.9 / 100`**):
+  - Makerkit: `84 (B)`
+  - Open SaaS: `81 (B)`
+  - ShipAny: `78 (C)`
+  - ShipFast: `77 (C)` (missing `/llms.txt`, `Accept: text/markdown`, `/refund`, and baseline security headers)
+  - supastarter: `76 (C)`
+  - Next.js Templates: `76 (C)`
+  - Shipped.club: `69 (C)`
+  - Saas UI: `64 (D)`
+  - Create T3 App: `60 (D)`
+- **38% (11/29)** are missing `/llms.txt` — including **OpenAI (72)**, **Anthropic (81)**, **Bolt.new (82)**, **v0 (86)**, **Lemon Squeezy (73)**, and **Paddle (69)**.
+- **62% (18/29)** fail `Accept: text/markdown` negotiation (8 of 9 competing boilerplates).
+- **76% (22/29)** don't expose a `/refund` route.
 
-Instead of asking the user to paste credentials into an LLM context window (where they get logged, cached, or leaked to third-party providers), `okship connect vercel --json` spawns a short-lived local HTTP server bound strictly to `127.0.0.1` with:
+You can inspect every failing check, click **Re-audit Live**, or benchmark your own site right next to Vercel, Stripe, and ShipFast (free, no login):
 
-- A random capability key in the URL (`?k=...`)
-- A per-form CSRF token
-- Direct write into the OS keychain (macOS Keychain / Linux secret-tool / encrypted fallback), **never written to `.okship/state.json` or stdout**
-
-The CLI returns a single unified JSON envelope (`okship: "1"`) and exits with a deterministic exit code:
-
-- `0` — `OK`
-- `20` — `NEEDS_HUMAN_AUTH`
-- `22` — `NEEDS_HUMAN_CONFIRM` (e.g. first production deploy)
-- `10` / `12` — `INVALID_INPUT` / `PRECONDITION_FAILED` (with a machine-readable `error.fix`)
-
-The AI never sees the secret. The human clicks one localhost link, pastes the scoped token straight into the local form, and the gate closes itself.
-
----
-
-## Lesson 2: One Tiny Bug (`auto: true`) Cost 2× Tokens and Made Agents Hang
-
-When we ran our first real autonomous E2E eval using **DeepSeek V3.2** via OpenRouter against a freshly installed `okship` CLI, something fascinating happened:
-
-- Steps 1–15 went smoothly: the agent introspected `okship schema --json`, scaffolded a Next.js app (`invoicebee`), added `db`, `auth`, and `billing`, and checked `status`.
-- At step 16, it ran `okship connect vercel --json`, which correctly returned **`exit 20`** with the localhost gate URL.
-- **And then the agent immediately ran `okship wait gate_... --json` in the exact same turn and hung until the 150s timeout killed it.**
-
-Why? Because our `needsHumanEnvelope()` helper had accidentally emitted:
-
-```json
-"next": [
-  { "cmd": "okship wait gate_... --json", "why": "Wait for approval", "auto": true }
-]
-```
-
-Because our `SKILL.md` told agents to automatically follow `next[]` entries marked `auto: true`, the model obediently blocked on `wait` before ever showing `gate.url` to the human!
-
-### The Fix (`v0.1.2` → `v0.2.0`)
-We flipped `wait_cmd` and `resume_cmd` to **`auto: false`** and rewrote `agent_instruction` across the CLI envelope, `EXIT_CODE_TABLE`, MCP `formatToolResult`, and `SKILL.md`:
-
-> *"STOP and show `gate.url` to the user verbatim FIRST. Wait for the user to reply before running `gate.wait_cmd` — do NOT block on wait in the same turn."*
-
-Re-running the exact same eval with **DeepSeek V3.2** on `v0.2.0`:
-
-| Metric | Before (`v0.1.1`) | After (`v0.2.0`) |
-| :--- | :---: | :---: |
-| Tool calls | 20 (hit cap) | **11** |
-| OpenRouter cost | \$0.01897 | **\$0.00527** |
-| Blindly blocked on `okship wait` | Yes (timeout) | **No** |
-| Showed `gate.url` verbatim | No | **Yes** |
-| Asked for secrets in chat | No | **No** |
-| Generated full-stack SaaS `next build` | — | **Exit 0 (18 routes)** |
-
-If you build CLIs or MCP servers for agents: **never mark a human-blocking poll command as auto-executable.**
+👉 **Live 30-Site Leaderboard**: [okship.vyrakit.com/leaderboard](https://okship.vyrakit.com/leaderboard)
 
 ---
 
-## Lesson 3: AI-Generated SaaS Needs Real Backend Wiring, Not Empty Stubs
+## Why We Built okship v0.4.0 (MIT Open Source)
 
-AI models are already great at redesigning landing pages, but they still routinely get **five production backend things** subtly wrong:
+Most SaaS boilerplates ($199–$299) were built as static repos for humans to copy and edit manually. When you let Claude Code, Cursor, or Codex run the launch, two problems show up immediately:
 
-1. Missing canonical Better Auth tables (`user`, `session`, `account`, `verification`) in Drizzle Postgres
-2. Using `<a href>` GET links instead of `POST /api/auth/sign-in/social`
-3. Accepting forged Stripe/Paddle/Creem webhooks without `timingSafeEqual` HMAC + timestamp replay checks
-4. Not persisting webhook subscription state idempotently (`webhook_events` + `subscriptions` upsert)
-5. Forgetting self-serve Billing Portal & `getUserEntitlement()` checks
+1. Agents ask you to paste sensitive `VERCEL_TOKEN` or `STRIPE_SECRET_KEY` values directly into chat.
+2. You still have to hand-wire AI credit metering (without race conditions), streaming LLM endpoints, Magic Links, Founder Admin, and AI-discoverability headers.
 
-In `okship v0.2.0`, running:
+**okship v0.4.0** solves both in one command:
 
-```bash
-okship init my-saas --brand "My SaaS" --domain mysaas.app --json
-okship add db --json
-okship add auth --json
-okship add billing --provider stripe --json   # or paddle | creem
-okship add ui --json
-```
-
-generates a compiling 18-route Next.js 16 app with all five wired together — plus `/privacy`, `/terms`, `/refund`, `/llms.txt`, `robots.txt` for AI search crawlers, JSON-LD, and `Accept: text/markdown` negotiation.
-
----
-
-## Try the Free Zero-LLM Launch Audit (No Install Needed)
-
-Before touching any CLI, you can run our deterministic 100-point audit (Security headers, SEO, AI Discoverability, Social cards, MoR Compliance, Performance) on any public URL:
-
-- **Web UI**: [https://okship.vyrakit.com/audit](https://okship.vyrakit.com/audit)
-- **Remote read-only MCP** (Streamable HTTP, no auth required): `https://okship.vyrakit.com/mcp` (`audit_url`, `search_docs`, `get_spec`)
-- **Official MCP Registry**: `io.github.okship-hq/okship`
-
-Live benchmark via our own `audit_url` tool:
-- `okship.vyrakit.com`: **100/100 (Grade A, 23/23)**
-- `linear.app`: **92/100 (Grade A)**
-- `shipfa.st`: **77/100 (Grade C, 18/23)** — missing security headers, `/llms.txt`, `Accept: text/markdown`, `/refund` ([full breakdown](https://okship.vyrakit.com/vs/shipfast))
-
-### Install CLI + Local stdio MCP
 ```bash
 curl -fsSL https://okship.vyrakit.com/install.sh | sh
-okship --version   # 0.2.0
+okship init my-saas --stack ai-saas --theme terminal --provider lemonsqueezy --json
 ```
 
-Or install the Agent Skill:
-```bash
-npx skills add okship-hq/okship
-```
+That single command scaffolds **68 files and 26 Next.js 16 App Router routes** compiling cleanly out of the box:
 
-Source code (MIT): [https://github.com/okship-hq/okship](https://github.com/okship-hq/okship)
+- **9 modular blocks**: `db` (Drizzle + Neon Postgres), `auth` (Better Auth: Email/Password + Magic Links + GitHub/Google OAuth), `billing` (Stripe, Lemon Squeezy, Paddle, or Creem with subscriptions + one-time Lifetime Pass + local HMAC webhook simulator), `credits` (atomic SQL `balance >= amount` decrement), `ai` (OpenRouter/OpenAI SSE streaming + `402` paywall), `ui` (3 themes: Obsidian / Alabaster / Terminal + Modal/Toast/Tabs), `email` (Resend), `blog` (Markdown frontmatter + RSS 2.0 + dynamic PNG OG images), and `admin` (KPIs + CSV leads export + bonus credit grants).
+- **Zero secrets in chat**: `okship connect vercel|stripe|neon|github` exits with code `20` (`NEEDS_HUMAN_AUTH`) and opens a `127.0.0.1` ephemeral form that stores credentials straight in your OS keychain.
+- **Zero-install Remote MCP (`https://okship.vyrakit.com/mcp`)**: Registered on the Official MCP Registry (`io.github.okship-hq/okship`) with 5 read-only tools (`audit_url`, `compare_urls`, `generate_launch_files`, `search_docs`, `get_spec`).
 
-If you run the audit on your own SaaS or try `okship` with Claude Code / Cursor / Codex, drop your score or protocol feedback in the comments — especially if you hit any edge cases with the exit-code gate protocol!
+## Try Everything in Your Browser (Zero Install)
+
+- **Interactive 9-Module SaaS Playground** (switch themes, trigger simulated signed webhooks, stream AI credits, inspect Founder Admin): https://okship.vyrakit.com/demo
+- **30-Site AI Discoverability Leaderboard**: https://okship.vyrakit.com/leaderboard
+- **GitHub (MIT)**: https://github.com/okship-hq/okship
+
+What score did your site get on `/leaderboard`? Drop your score or any feedback on the rubric in the comments!

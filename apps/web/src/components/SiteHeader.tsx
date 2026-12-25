@@ -15,11 +15,11 @@ export function SiteHeader({ right }: { right?: React.ReactNode }) {
             </span>
           </Link>
           <nav className="hidden items-center gap-5 text-sm text-[#98a1b0] md:flex">
+            <Link href="/leaderboard" className="transition hover:text-white">Leaderboard</Link>
             <Link href="/demo" className="transition hover:text-white">Live Demo</Link>
             <Link href="/audit" className="transition hover:text-white">Free Audit</Link>
             <Link href="/docs" className="transition hover:text-white">Docs</Link>
             <Link href="/pricing" className="transition hover:text-white">Pricing</Link>
-            <Link href="/console" className="transition hover:text-white">Console</Link>
           </nav>
         </div>
         <div className="flex items-center gap-3">

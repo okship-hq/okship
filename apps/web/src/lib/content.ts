@@ -115,6 +115,8 @@ export const LLMS_TXT = `# okship
 > okship is an agent-native SaaS launch control plane. AI coding agents run init, doctor, deploy, audit, and launch via CLI or MCP; humans only approve auth, high-risk confirmations, and (post-beta) payments.
 
 ## Quickstart for AI Agents
+- [2026 AI Discoverability Leaderboard](https://okship.vyrakit.com/leaderboard): Deterministic 100-point benchmark of 30 famous SaaS boilerplates, AI tools & dev infra sites
+- [Interactive 9-Module SaaS Demo](https://okship.vyrakit.com/demo): Live browser playground (3 themes, 4 billing providers, atomic AI credits, Founder Admin)
 - [SKILL.md](https://okship.vyrakit.com/SKILL.md): Agent operating guide (installable via \`npx skills add okship-hq/okship\`)
 - [Quickstart](https://okship.vyrakit.com/docs/quickstart.md): End-to-end launch workflow
 - [Protocol Spec](https://okship.vyrakit.com/docs/protocol.md): Envelope schema, exit codes, and human gates

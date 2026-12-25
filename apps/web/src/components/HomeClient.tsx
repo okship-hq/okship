@@ -181,6 +181,12 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               Try Live SaaS Demo →
             </Link>
             <Link
+              href="/leaderboard"
+              className="rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-2 text-[#fcd34d] transition hover:border-[#f59e0b]"
+            >
+              30-Site AI Leaderboard →
+            </Link>
+            <Link
               href="/audit"
               className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 text-white transition hover:border-[#10b981]/60"
             >
