@@ -457,8 +457,8 @@ export async function spawnDetachedLocalGate(opts: {
     resume_cmd: 'okship resume --json',
     agent_instruction:
       opts.type === 'auth'
-        ? 'Show gate.url to the user verbatim, then run gate.wait_cmd. Never ask the user to paste tokens or secrets into chat.'
-        : 'Show gate.url and reason to the user verbatim, then run gate.wait_cmd.',
+        ? 'STOP and show gate.url to the user verbatim FIRST. Wait for the user to reply or confirm they opened it before running gate.wait_cmd — do NOT block on wait in the same turn. Never ask the user to paste tokens or secrets into chat.'
+        : 'STOP and show gate.url and reason to the user verbatim FIRST. Wait for the user to reply or confirm they opened it before running gate.wait_cmd — do NOT block on wait in the same turn.',
     metadata: opts.metadata
   };
 }

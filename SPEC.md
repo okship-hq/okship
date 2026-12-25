@@ -38,9 +38,9 @@ JSON Schemas are published at `https://okship.vyrakit.com/schema/v1/<name>.json`
 | `10` | `INVALID_INPUT` | Invalid arguments, flags, or configuration. | Read error.fix, correct the input, and retry. |
 | `11` | `NOT_INITIALIZED` | Current directory is not an okship project (.okship/state.json missing). | Run okship init <slug> --json first. |
 | `12` | `PRECONDITION_FAILED` | Required environment or dependency check failed. | Run okship doctor --json to inspect and fix missing prerequisites. |
-| `20` | `NEEDS_HUMAN_AUTH` | Authentication or token capture requires a human browser action. | Show gate.url to the user verbatim, then run gate.wait_cmd. Never ask for secrets in chat. |
-| `21` | `NEEDS_HUMAN_PAYMENT` | Payment or checkout approval required (reserved for post-beta). | Show gate.url to the user verbatim, then run gate.wait_cmd. |
-| `22` | `NEEDS_HUMAN_CONFIRM` | Irreversible or production action requires human confirmation. | Show gate.url and summary to the user verbatim, then run gate.wait_cmd. |
+| `20` | `NEEDS_HUMAN_AUTH` | Authentication or token capture requires a human browser action. | STOP and show gate.url to the user verbatim first. Do NOT run gate.wait_cmd in the same turn; wait for the user to confirm they opened/completed it. Never ask for secrets in chat. |
+| `21` | `NEEDS_HUMAN_PAYMENT` | Payment or checkout approval required (reserved for post-beta). | STOP and show gate.url to the user verbatim first. Do NOT run gate.wait_cmd in the same turn; wait for the user to confirm before polling. |
+| `22` | `NEEDS_HUMAN_CONFIRM` | Irreversible or production action requires human confirmation. | STOP and show gate.url and summary to the user verbatim first. Do NOT run gate.wait_cmd in the same turn; wait for the user to confirm before polling. |
 | `23` | `NEEDS_HUMAN_INPUT` | Human input required (e.g. brand name, domain choice, DNS manual step). | Present gate.url or prompt the user for the missing decision, then retry. |
 | `30` | `PROVIDER_UNAVAILABLE` | External provider temporarily unavailable or rate-limited. | Back off for retry_after_s seconds and retry. |
 | `31` | `PROVIDER_REJECTED` | External provider rejected the request. | Read error.provider_message and error.fix, adjust configuration, and retry. |

@@ -31,7 +31,7 @@ import {
 function formatToolResult(envelope: Envelope) {
   let summary = `[${envelope.status.toUpperCase()}] okship ${envelope.command}`;
   if (envelope.status === 'needs_human' && envelope.gate) {
-    summary += ` — ${envelope.gate.title}\nOpen URL: ${envelope.gate.url ?? envelope.gate.cloud_url}\nInstruction: ${envelope.gate.agent_instruction}\nNext: ${envelope.gate.wait_cmd}`;
+    summary += ` — ${envelope.gate.title}\nSTOP: Show Open URL verbatim to the user FIRST and end your turn before calling okship_gate_wait.\nOpen URL: ${envelope.gate.url ?? envelope.gate.cloud_url}\nInstruction: ${envelope.gate.agent_instruction}\nAfter user confirms: ${envelope.gate.wait_cmd}`;
   } else if (envelope.status === 'failed' && envelope.error) {
     summary += ` — ${envelope.error.code}: ${envelope.error.message}\nFix: ${envelope.error.fix}`;
   } else if (envelope.data && typeof envelope.data.summary === 'string') {

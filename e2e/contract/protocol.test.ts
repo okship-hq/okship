@@ -43,6 +43,7 @@ describe('protocol contract', () => {
     };
     const authRes = needsHumanEnvelope(gate, base);
     expect(authRes.exitCode).toBe(EXIT_CODES.NEEDS_HUMAN_AUTH);
+    expect(authRes.envelope.next.every((n) => n.auto === false)).toBe(true);
     expect(() => EnvelopeSchema.parse(authRes.envelope)).not.toThrow();
 
     const payRes = needsHumanEnvelope({ ...gate, type: 'payment' }, base);

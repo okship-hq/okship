@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
+  CLI_VERSION,
   COMMAND_SPECS,
   ERROR_CODE_LIST,
   EXIT_CODES,
@@ -135,8 +136,8 @@ async function findReusableLocalGate(
     resume_cmd: 'okship resume --json',
     agent_instruction:
       rec.type === 'auth'
-        ? 'Show gate.url to the user verbatim, then run gate.wait_cmd. Never ask the user to paste tokens or secrets into chat.'
-        : 'Show gate.url and reason to the user verbatim, then run gate.wait_cmd.',
+        ? 'STOP and show gate.url to the user verbatim FIRST. Wait for the user to reply or confirm they opened it before running gate.wait_cmd — do NOT block on wait in the same turn. Never ask the user to paste tokens or secrets into chat.'
+        : 'STOP and show gate.url and reason to the user verbatim FIRST. Wait for the user to reply or confirm they opened it before running gate.wait_cmd — do NOT block on wait in the same turn.',
     metadata: rec.metadata
   };
 }
@@ -1324,13 +1325,17 @@ export async function cmdWait(
       },
       gate: null,
       next: [
-        { cmd: `okship wait ${args.gateId} --json`, why: 'Keep waiting for human approval.', auto: true }
+        {
+          cmd: `okship wait ${args.gateId} --json`,
+          why: 'Show the gate URL to the user and wait for them to confirm completion before polling again.',
+          auto: false
+        }
       ],
       warnings: [],
       error: null,
       meta: {
         duration_ms: Math.max(0, Date.now() - startedAt),
-        cli_version: '0.1.1',
+        cli_version: CLI_VERSION,
         dry_run: Boolean(ctx.dryRun)
       }
     },
@@ -1559,7 +1564,7 @@ export async function cmdLogin(
       wait_cmd: `okship login --poll ${data.device_code} --json`,
       resume_cmd: 'okship status --json',
       agent_instruction:
-        'Show the verification_uri and user_code to the user verbatim. Do not ask for passwords or cookies.'
+        'STOP and show verification_uri and user_code to the user verbatim FIRST. Wait for the user to reply before running wait_cmd — do NOT block on login --poll in the same turn. Do not ask for passwords or cookies.'
     };
     return needsHumanEnvelope(gate, baseOpts, {
       user_code: data.user_code,

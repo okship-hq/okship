@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
       wait_cmd: `okship wait ${gate.id} --json`,
       resume_cmd: 'okship resume --json',
       agent_instruction:
-        'Show cloud_url to the user verbatim, then run wait_cmd. Never ask the user to paste credentials in chat.'
+        'STOP and show cloud_url to the user verbatim FIRST. Wait for the user to reply or confirm they opened it before running wait_cmd — do NOT block on wait in the same turn. Never ask the user to paste credentials in chat.'
     },
     { status: 201 }
   );

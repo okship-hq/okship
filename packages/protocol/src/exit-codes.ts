@@ -58,19 +58,22 @@ export const EXIT_CODE_TABLE: readonly ExitCodeDef[] = [
     code: EXIT_CODES.NEEDS_HUMAN_AUTH,
     name: 'NEEDS_HUMAN_AUTH',
     description: 'Authentication or token capture requires a human browser action.',
-    agentAction: 'Show gate.url to the user verbatim, then run gate.wait_cmd. Never ask for secrets in chat.'
+    agentAction:
+      'STOP and show gate.url to the user verbatim first. Do NOT run gate.wait_cmd in the same turn; wait for the user to confirm they opened/completed it. Never ask for secrets in chat.'
   },
   {
     code: EXIT_CODES.NEEDS_HUMAN_PAYMENT,
     name: 'NEEDS_HUMAN_PAYMENT',
     description: 'Payment or checkout approval required (reserved for post-beta).',
-    agentAction: 'Show gate.url to the user verbatim, then run gate.wait_cmd.'
+    agentAction:
+      'STOP and show gate.url to the user verbatim first. Do NOT run gate.wait_cmd in the same turn; wait for the user to confirm before polling.'
   },
   {
     code: EXIT_CODES.NEEDS_HUMAN_CONFIRM,
     name: 'NEEDS_HUMAN_CONFIRM',
     description: 'Irreversible or production action requires human confirmation.',
-    agentAction: 'Show gate.url and summary to the user verbatim, then run gate.wait_cmd.'
+    agentAction:
+      'STOP and show gate.url and summary to the user verbatim first. Do NOT run gate.wait_cmd in the same turn; wait for the user to confirm before polling.'
   },
   {
     code: EXIT_CODES.NEEDS_HUMAN_INPUT,

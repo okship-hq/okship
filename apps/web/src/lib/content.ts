@@ -94,7 +94,7 @@ okship plan --json
 ## Hard Rules
 1. Always pass \`--json\` (or call \`okship_*\` MCP tools) and parse the \`okship: "1"\` envelope.
 2. Never ask humans to paste API tokens, passwords, or cookies into chat. Run \`okship connect <provider> --json\`.
-3. When \`status === "needs_human"\` (exit \`20\`, \`21\`, \`22\`, \`23\`), show \`gate.url\` verbatim, then run \`gate.wait_cmd\` and \`gate.resume_cmd\`.
+3. When \`status === "needs_human"\` (exit \`20\`, \`21\`, \`22\`, \`23\`), **STOP and show \`gate.url\` verbatim to the user FIRST**. Wait for the user to reply before running \`gate.wait_cmd\` — do NOT block on \`okship wait\` in the same turn. Once approved, run \`gate.resume_cmd\`.
 4. Respect denials (\`E_GATE_DENIED\`) immediately.
 5. Run \`okship audit --url <live_url> --min-score 90 --json\` before declaring launch complete.
 
@@ -104,7 +104,7 @@ okship plan --json
 - \`okship audit --fix --json\` — auto-create missing SEO, AI-discovery, and compliance files
 
 ## MCP
-- Local stdio: \`npx okship mcp\`
+- Local stdio: \`okship mcp\` (after running \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`)
 - Remote read-only (no install): \`https://okship.vyrakit.com/mcp\`
 - Official MCP Registry: \`io.github.okship-hq/okship\`
 `;
@@ -143,14 +143,14 @@ export const DOC_PAGES: DocPage[] = [
 Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
 
 \`\`\`text
-Install okship (npx okship init my-app --json) and read https://okship.vyrakit.com/SKILL.md.
+Install okship (curl -fsSL https://okship.vyrakit.com/install.sh | sh) and read https://okship.vyrakit.com/SKILL.md.
 Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
 \`\`\`
 
 ## Install
 \`\`\`bash
 curl -fsSL https://okship.vyrakit.com/install.sh | sh
-# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.1/okship-0.1.1.tgz
+# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.2/okship-0.1.2.tgz
 \`\`\`
 
 ## Step-by-step
@@ -182,7 +182,7 @@ Every CLI command (\`--json\`), MCP tool (\`structuredContent\`), and HTTP endpo
   "next": [{ "cmd": "okship audit --json", "why": "Verify launch readiness", "auto": true }],
   "warnings": [],
   "error": null,
-  "meta": { "duration_ms": 120, "cli_version": "0.1.0", "dry_run": false }
+  "meta": { "duration_ms": 120, "cli_version": "0.1.2", "dry_run": false }
 }
 \`\`\`
 

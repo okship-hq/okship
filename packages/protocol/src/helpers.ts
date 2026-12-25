@@ -9,7 +9,7 @@ import {
   type NextAction
 } from './schemas.js';
 
-export const CLI_VERSION = '0.1.1';
+export const CLI_VERSION = '0.1.2';
 
 export function makeId(prefix: string): string {
   const bytes = crypto.randomBytes(8).toString('hex');
@@ -133,8 +133,16 @@ export function needsHumanEnvelope(
       data: data ?? null,
       gate,
       next: opts.next ?? [
-        { cmd: gate.wait_cmd, why: 'Wait for the human to complete the approval gate.', auto: true },
-        { cmd: gate.resume_cmd, why: 'Resume the paused command once approved.', auto: true }
+        {
+          cmd: gate.wait_cmd,
+          why: 'Run ONLY AFTER showing gate.url to the user and waiting for them to open/complete it. Do not block in the same turn.',
+          auto: false
+        },
+        {
+          cmd: gate.resume_cmd,
+          why: 'Run after the approval gate succeeds to resume the paused command.',
+          auto: false
+        }
       ],
       warnings: opts.warnings ?? [],
       error: null,
