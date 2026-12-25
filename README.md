@@ -1,6 +1,6 @@
 # okship
 
-[![okship MCP server](https://glama.ai/mcp/servers/okship-hq/okship/badges/score.svg)](https://glama.ai/mcp/servers/okship-hq/okship) [![okship AI Ready](https://okship.vyrakit.com/api/v1/badge/domain/okship.vyrakit.com.svg)](https://okship.vyrakit.com/report/okship.vyrakit.com) [![Live 100/100 Demo](https://okship.vyrakit.com/api/v1/badge/domain/okship-showcase.vercel.app.svg)](https://okship-showcase.vercel.app)
+[![okship MCP server](https://glama.ai/mcp/servers/okship-hq/okship/badges/score.svg)](https://glama.ai/mcp/servers/okship-hq/okship) [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-okship-hq-okship-2df6cab0/badge.svg)](https://www.tensorblock.co/mcp/servers/github-okship-hq-okship-2df6cab0) [![okship AI Ready](https://okship.vyrakit.com/api/v1/badge/domain/okship.vyrakit.com.svg)](https://okship.vyrakit.com/report/okship.vyrakit.com) [![Live 100/100 Demo](https://okship.vyrakit.com/api/v1/badge/domain/okship-showcase.vercel.app.svg)](https://okship-showcase.vercel.app)
 
 **Agent-native SaaS launch control plane.** AI runs `init → add → doctor → deploy → audit → launch`. Humans only approve auth, confirmations, and (post-beta) payments.
 
