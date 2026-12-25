@@ -469,13 +469,13 @@ export function createRemoteMcpServer(opts?: {
           (failing.length > 0
             ? `Failing checks (${failing.length}):\n${failing.map((c) => `- ${c.title}: ${c.fix}`).join('\n')}\n\n`
             : '') +
-          `Tip: Call generate_launch_files to get drop-in llms.txt, robots.txt, Markdown proxy, security headers, and legal pages — or install CLI via: curl -fsSL https://okship.vyrakit.com/install.sh | sh`;
+          `Tip: Call generate_launch_files to get drop-in llms.txt, robots.txt, Markdown proxy, security headers, and legal pages — or run zero-install CLI via: npx okship-hq/cli init my-saas --stack ai-saas --json`;
         return {
           content: [{ type: 'text' as const, text }],
           structuredContent: {
             ...result,
             fix_prompt: fixPrompt,
-            next_hint: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh'
+            next_hint: 'npx okship-hq/cli init my-saas --stack ai-saas --json'
           } as unknown as Record<string, unknown>
         };
       } catch (err) {

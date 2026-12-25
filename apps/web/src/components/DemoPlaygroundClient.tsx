@@ -149,7 +149,7 @@ export function DemoPlaygroundClient() {
   const [aiError, setAiError] = useState<string | null>(null);
 
   const t = THEME_STYLES[theme];
-  const cliCmd = `okship init my-saas --stack ${stack} --theme ${theme} --provider ${provider} --json`;
+  const cliCmd = `npx okship-hq/cli init my-saas --stack ${stack} --theme ${theme} --provider ${provider} --json`;
 
   const flash = (msg: string) => {
     setToast(msg);

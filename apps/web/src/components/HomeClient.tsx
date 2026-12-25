@@ -9,42 +9,42 @@ const AGENT_PROMPTS = [
     id: 'claude',
     label: 'Claude Code',
     prompt:
-      'Install okship (curl -fsSL https://okship.vyrakit.com/install.sh | sh) and read https://okship.vyrakit.com/SKILL.md. Ship my app; stop and give me the approval URL verbatim only when human auth or confirmation is required.'
+      'Use `npx okship-hq/cli` (or read https://okship.vyrakit.com/SKILL.md) to scaffold and ship my app with `--stack ai-saas --json`; stop and give me the approval URL verbatim only when human auth or confirmation is required.'
   },
   {
     id: 'codex',
     label: 'Codex CLI',
     prompt:
-      'Install okship via https://okship.vyrakit.com/install.sh (or connect to https://okship.vyrakit.com/mcp) and follow https://okship.vyrakit.com/SKILL.md to scaffold, deploy, and audit my Next.js SaaS. Never ask me to paste secrets into chat.'
+      'Run `npx okship-hq/cli init my-saas --stack ai-saas --json` (or connect to https://okship.vyrakit.com/mcp) and follow https://okship.vyrakit.com/SKILL.md to scaffold, deploy, and audit my Next.js SaaS. Never ask me to paste secrets into chat.'
   },
   {
     id: 'cursor',
     label: 'Cursor',
     prompt:
-      'Add the okship skill via "npx skills add okship-hq/okship" and follow https://okship.vyrakit.com/SKILL.md to initialize, deploy, and verify my app passes okship audit >= 90.'
+      'Add the okship skill via "npx skills add okship-hq/okship" and use `npx okship-hq/cli` following https://okship.vyrakit.com/SKILL.md to initialize, deploy, and verify my app passes audit >= 90.'
   },
   {
     id: 'gemini',
     label: 'Gemini CLI',
     prompt:
-      'Read https://okship.vyrakit.com/llms.txt and connect to https://okship.vyrakit.com/mcp to audit my site, then install via https://okship.vyrakit.com/install.sh to ship with human gates.'
+      'Read https://okship.vyrakit.com/llms.txt and connect to https://okship.vyrakit.com/mcp to audit my site, then run `npx okship-hq/cli` to ship with human gates.'
   },
   {
     id: 'antigravity',
     label: 'Antigravity',
     prompt:
-      'Follow https://okship.vyrakit.com/SKILL.md using okship CLI (--json). Pause whenever exit code 20/21/22/23 occurs, show me the gate URL verbatim, wait, and resume.'
+      'Follow https://okship.vyrakit.com/SKILL.md using `npx okship-hq/cli` (`--json`). Pause whenever exit code 20/21/22/23 occurs, show me the gate URL verbatim, wait, and resume.'
   }
 ];
 
 const DISCOVERY_SURFACES = [
-  { label: '1-line CLI installer', value: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh', href: '/install.sh' },
+  { label: 'Zero-install npx CLI', value: 'npx okship-hq/cli init my-saas --stack ai-saas', href: 'https://github.com/okship-hq/cli' },
+  { label: 'Homebrew (macOS/Linux)', value: 'brew install okship-hq/tap/okship', href: 'https://github.com/okship-hq/homebrew-tap' },
   { label: 'Official MCP Registry', value: 'io.github.okship-hq/okship', href: '/.well-known/mcp.json' },
   { label: 'Remote MCP (no install)', value: 'https://okship.vyrakit.com/mcp', href: '/docs/mcp' },
   { label: 'Agent Skills standard', value: 'npx skills add okship-hq/okship', href: '/SKILL.md' },
   { label: 'A2A Agent Card', value: '/.well-known/agent-card.json', href: '/.well-known/agent-card.json' },
   { label: 'LLM Context Map', value: '/llms.txt & /llms-full.txt', href: '/llms.txt' },
-  { label: 'OpenAPI 3.1 + Schemas', value: '/openapi.json · /schema/v1/*', href: '/openapi.json' },
   { label: 'Markdown Negotiation', value: 'Accept: text/markdown', href: '/docs/discovery' }
 ];
 
@@ -169,10 +169,17 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs font-mono-tabular text-[#98a1b0]">
             <button
               type="button"
-              onClick={() => copy('curl -fsSL https://okship.vyrakit.com/install.sh | sh', 'install')}
+              onClick={() => copy('npx okship-hq/cli init my-saas --stack ai-saas --json', 'install')}
               className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 transition hover:border-[#3f4654] hover:text-white"
             >
-              $ curl -fsSL https://okship.vyrakit.com/install.sh | sh {copiedKey === 'install' ? '✓' : ''}
+              $ npx okship-hq/cli init my-saas --stack ai-saas {copiedKey === 'install' ? '✓' : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => copy('brew install okship-hq/tap/okship', 'brew')}
+              className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 transition hover:border-[#3f4654] hover:text-white"
+            >
+              $ brew install okship-hq/tap/okship {copiedKey === 'brew' ? '✓' : ''}
             </button>
             <Link
               href="/demo"

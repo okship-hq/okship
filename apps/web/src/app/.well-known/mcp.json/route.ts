@@ -9,10 +9,12 @@ export function GET() {
       registry_manifest: 'https://github.com/okship-hq/okship/blob/main/server.json',
       local: {
         transport: 'stdio',
-        install: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh',
+        npx: 'npx -y okship-hq/cli mcp',
+        homebrew: 'brew install okship-hq/tap/okship',
+        npm_global: 'npm install -g okship-hq/cli',
         tarball: 'https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz',
-        command: 'okship',
-        args: ['mcp']
+        command: 'npx',
+        args: ['-y', 'okship-hq/cli', 'mcp']
       },
       remote: {
         transport: 'streamable-http',

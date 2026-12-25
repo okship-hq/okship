@@ -55,10 +55,10 @@ Or test our MIT open-source 9-module AI SaaS stack right in your browser (3 them
 https://okship.vyrakit.com/demo
 
 ### Tweet 5 (1-Command CTA)
-Generate the entire 9-module AI SaaS (Better Auth + Magic Links, Drizzle Postgres, 4 billing providers, atomic AI credits, streaming AI, Markdown blog+RSS+OG, Admin, 100/100 audit) in 1 command:
+Generate the entire 9-module AI SaaS (Better Auth + Magic Links, Drizzle Postgres, 4 billing providers, atomic AI credits, streaming AI, Markdown blog+RSS+OG, Admin, 100/100 audit) in 1 command — zero install:
 
-`curl -fsSL https://okship.vyrakit.com/install.sh | sh`
-`okship init my-saas --stack ai-saas --json`
+`npx okship-hq/cli init my-saas --stack ai-saas --json`
+(or `brew install okship-hq/tap/okship`)
 
 MIT open source: https://github.com/okship-hq/okship
 
@@ -101,7 +101,8 @@ If you're spinning up Next.js 16 App Router SaaS apps in 2026 and tired of eithe
 Instead of cloning a bloated repo and deleting half of it, you either compose modules (`okship add db|auth|billing|credits|ai|ui|email|blog|admin`) or run a 1-command preset:
 
 ```bash
-okship init my-saas --stack ai-saas --theme terminal --provider lemonsqueezy --json
+npx okship-hq/cli init my-saas --stack ai-saas --theme terminal --provider lemonsqueezy --json
+# or via Homebrew: brew install okship-hq/tap/okship
 ```
 
 What it generates (all compiling cleanly on Next.js 16 Turbopack):

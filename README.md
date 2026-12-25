@@ -6,7 +6,7 @@
 
 > Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
 > ```text
-> Install okship (`curl -fsSL https://okship.vyrakit.com/install.sh | sh`) and read https://okship.vyrakit.com/SKILL.md. Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
+> Use `npx okship-hq/cli` and read https://okship.vyrakit.com/SKILL.md. Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
 > ```
 
 ## Why okship?
@@ -24,21 +24,24 @@ You can inspect okship on [Glama MCP Directory](https://glama.ai/mcp/servers/oks
 - Browse the server's tools (`audit_url`, `compare_urls`, `generate_launch_files`, `search_docs`, `get_spec`, plus 11 local stdio tools) and check its quality score
 - Test the server online using [MCP Inspector](https://glama.ai/mcp/inspector)
 
-## Install
+## Install & Run (Zero `curl | sh` Required)
 ```bash
-# 1-line CLI + stdio MCP installer (GitHub Release tarball — no npm account needed)
-curl -fsSL https://okship.vyrakit.com/install.sh | sh
-okship init my-app --stack ai-saas --theme obsidian --provider stripe --json
+# 1. Zero-install native npx (recommended — works everywhere Node >= 20 is installed)
+npx okship-hq/cli init my-app --stack ai-saas --theme obsidian --provider stripe --json
 
-# Or install the standalone tarball directly
-npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz
+# 2. Homebrew (macOS & Linux)
+brew install okship-hq/tap/okship
 
-# Agent Skill (works across Claude Code, Codex, Cursor, Gemini CLI, Antigravity)
+# 3. Global install via npm directly from GitHub
+npm install -g okship-hq/cli
+
+# 4. Agent Skill (works across Claude Code, Codex, Cursor, Gemini CLI, Antigravity)
 npx skills add okship-hq/okship
 
-# Remote read-only MCP (no install at all)
+# 5. Remote read-only MCP (no install at all)
 # https://okship.vyrakit.com/mcp  (official MCP Registry: io.github.okship-hq/okship)
 ```
+*(Fallback release tarball: `npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz`.)*
 
 ## Status
 **Free Beta (v0.4.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.

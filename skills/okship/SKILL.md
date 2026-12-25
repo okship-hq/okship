@@ -9,12 +9,16 @@ description: Agent-native SaaS launch control plane. Use when scaffolding, check
 
 ## Install & Quick Start
 ```bash
-curl -fsSL https://okship.vyrakit.com/install.sh | sh
-okship init <slug> --json
+# Zero-install via native npx (recommended)
+npx okship-hq/cli init <slug> --stack ai-saas --json
+
+# Or install globally via Homebrew (macOS / Linux) or npm:
+brew install okship-hq/tap/okship
+# npm install -g okship-hq/cli
 okship doctor --json
 okship plan --json
 ```
-*(Or install directly via `npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz`.)*
+*(Explicit GitHub specifier: `npx github:okship-hq/cli`.)*
 
 ## Non-Negotiable Rules
 1. **Always pass `--json`** (or use the `okship_*` MCP tools) and parse the `okship: "1"` envelope.
@@ -63,7 +67,7 @@ okship plan --json
 8. `okship launch --url https://app.example.com --json`
 
 ## MCP
-- Local stdio: `okship mcp` (after running `curl -fsSL https://okship.vyrakit.com/install.sh | sh`)
+- Local stdio (zero install): `npx -y okship-hq/cli mcp` (or `okship mcp` after `brew install okship-hq/tap/okship`)
 - Remote read-only MCP (no install): `https://okship.vyrakit.com/mcp` (`audit_url`, `compare_urls`, `generate_launch_files`, `search_docs`, `get_spec`)
 - Official MCP Registry: `io.github.okship-hq/okship`
 - Full protocol spec: `https://okship.vyrakit.com/llms.txt` and `references/protocol.md`.

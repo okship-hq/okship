@@ -85,8 +85,12 @@ description: Agent-native SaaS launch control plane. Use when scaffolding, check
 
 ## Quick Start
 \`\`\`bash
-curl -fsSL https://okship.vyrakit.com/install.sh | sh
-okship init <slug> --json
+# Zero-install via native npx (no global install or shell script required)
+npx okship-hq/cli init <slug> --stack ai-saas --json
+
+# Or install globally via Homebrew (macOS / Linux) or npm:
+brew install okship-hq/tap/okship
+# npm install -g okship-hq/cli
 okship doctor --json
 okship plan --json
 \`\`\`
@@ -105,7 +109,7 @@ okship plan --json
 - \`okship audit --fix --json\` — auto-create missing SEO, AI-discovery, and compliance files
 
 ## MCP
-- Local stdio: \`okship mcp\` (after running \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`)
+- Local stdio (zero install): \`npx -y okship-hq/cli mcp\` (or \`okship mcp\` after \`brew install okship-hq/tap/okship\`)
 - Remote read-only (no install): \`https://okship.vyrakit.com/mcp\` (\`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
 - Official MCP Registry: \`io.github.okship-hq/okship\`
 `;
@@ -146,14 +150,20 @@ export const DOC_PAGES: DocPage[] = [
 Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
 
 \`\`\`text
-Install okship (curl -fsSL https://okship.vyrakit.com/install.sh | sh) and read https://okship.vyrakit.com/SKILL.md.
+Use \`npx okship-hq/cli\` and read https://okship.vyrakit.com/SKILL.md.
 Ship my app; only stop and give me the approval URL verbatim when human authorization is required.
 \`\`\`
 
-## Install
+## Zero-Install & Global Install
 \`\`\`bash
-curl -fsSL https://okship.vyrakit.com/install.sh | sh
-# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz
+# 1. Zero-install native npx (works everywhere Node >= 20 is installed)
+npx okship-hq/cli init my-saas --stack ai-saas --json
+
+# 2. Homebrew (macOS / Linux)
+brew install okship-hq/tap/okship
+
+# 3. Global npm install directly from GitHub
+npm install -g okship-hq/cli
 \`\`\`
 
 ## Step-by-step
@@ -214,14 +224,14 @@ Official MCP Registry name: \`io.github.okship-hq/okship\`.
 Glama listings: [Glama MCP Server](https://glama.ai/mcp/servers/okship-hq/okship) · [Glama Remote Connector](https://glama.ai/mcp/connectors/io.github.okship-hq/okship).
 
 ## Local stdio MCP (full control)
-First install: \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`
+Zero-install via \`npx\` (or install globally via \`brew install okship-hq/tap/okship\`):
 
 \`\`\`json
 {
   "mcpServers": {
     "okship": {
-      "command": "okship",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["-y", "okship-hq/cli", "mcp"]
     }
   }
 }

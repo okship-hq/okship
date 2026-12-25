@@ -51,8 +51,11 @@ Most SaaS boilerplates ($199–$299) were built as static repos for humans to co
 **okship v0.4.0** solves both in one command:
 
 ```bash
-curl -fsSL https://okship.vyrakit.com/install.sh | sh
-okship init my-saas --stack ai-saas --theme terminal --provider lemonsqueezy --json
+# Zero-install native npx
+npx okship-hq/cli init my-saas --stack ai-saas --theme terminal --provider lemonsqueezy --json
+
+# Or install globally via Homebrew (macOS / Linux)
+brew install okship-hq/tap/okship
 ```
 
 That single command scaffolds **68 files and 26 Next.js 16 App Router routes** compiling cleanly out of the box:
