@@ -440,6 +440,14 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             >
               Pricing &amp; Pro Waitlist
             </Link>
+            <a
+              href="https://glama.ai/mcp/connectors/io.github.okship-hq/okship"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-xl border border-[#2e3440] px-5 py-2.5 text-sm font-medium text-[#d4d4d8] transition hover:border-[#10b981]/60 hover:text-white"
+            >
+              Inspect on Glama MCP
+            </a>
           </div>
         </section>
       </main>

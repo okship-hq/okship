@@ -1,6 +1,8 @@
 # okship
 
-**Agent-native SaaS launch control plane.** AI runs `init → doctor → deploy → audit → launch`. Humans only approve auth, confirmations, and (post-beta) payments.
+[![okship MCP server](https://glama.ai/mcp/servers/okship-hq/okship/badges/score.svg)](https://glama.ai/mcp/servers/okship-hq/okship)
+
+**Agent-native SaaS launch control plane.** AI runs `init → add → doctor → deploy → audit → launch`. Humans only approve auth, confirmations, and (post-beta) payments.
 
 > Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
 > ```text
@@ -12,7 +14,15 @@
 - **Human gates, zero secrets in chat**: `okship connect` opens a localhost ephemeral form writing directly to your OS keychain (never into AI chat or cloud storage).
 - **Fixed exit codes**: `0` OK · `10` input · `20` auth gate · `21` payment gate (reserved) · `22` confirm gate · `23` input gate · `40` mandate exceeded (reserved).
 - **Deterministic zero-LLM audit**: 100-point check across security, SEO, AI discoverability (`llms.txt`, AI crawlers, JSON-LD, Markdown negotiation), social cards, compliance, and performance.
-- **Built for discovery**: npm (`okship`), official MCP Registry (`io.github.okship-hq/okship`), Agent Skills (`npx skills add okship-hq/okship`), A2A agent card, OpenAPI 3.1, and `llms.txt`.
+- **Production SaaS backend loop (`okship add`)**: Better Auth canonical 4-table Drizzle Postgres schema, email/password + OAuth login, sign-out, Stripe/Paddle/Creem checkout + HMAC-SHA256 webhooks with idempotent DB sync, Billing Portal, and lead capture.
+- **Built for discovery**: Official MCP Registry (`io.github.okship-hq/okship`), [Glama MCP Server](https://glama.ai/mcp/servers/okship-hq/okship), Agent Skills (`npx skills add okship-hq/okship`), A2A agent card, OpenAPI 3.1, and `llms.txt`.
+
+## Try okship on Glama
+
+You can inspect okship on [Glama MCP Directory](https://glama.ai/mcp/servers/okship-hq/okship) (and the hosted remote connector at [glama.ai/mcp/connectors/io.github.okship-hq/okship](https://glama.ai/mcp/connectors/io.github.okship-hq/okship)) before installing anything:
+
+- Browse the server's tools (`audit_url`, `search_docs`, `get_spec`, plus 11 local stdio tools) and check its quality score
+- Test the server online using [MCP Inspector](https://glama.ai/mcp/inspector)
 
 ## Install
 ```bash
@@ -21,7 +31,7 @@ curl -fsSL https://okship.vyrakit.com/install.sh | sh
 okship init my-app --json
 
 # Or install the standalone tarball directly
-npm install -g https://github.com/okship-hq/okship/releases/download/v0.1.1/okship-0.1.1.tgz
+npm install -g https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz
 
 # Agent Skill (works across Claude Code, Codex, Cursor, Gemini CLI, Antigravity)
 npx skills add okship-hq/okship
@@ -31,7 +41,7 @@ npx skills add okship-hq/okship
 ```
 
 ## Status
-**Free Beta (v0.1.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
+**Free Beta (v0.2.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
 
 ## Development
 ```bash

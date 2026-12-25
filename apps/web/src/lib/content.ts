@@ -208,6 +208,7 @@ ${COMMAND_SPECS.map((c) => `## \`okship ${c.name}\`\n${c.summary}\n- Mutates rem
     markdown: `# MCP Server Setup
 
 Official MCP Registry name: \`io.github.okship-hq/okship\`.
+Glama listings: [Glama MCP Server](https://glama.ai/mcp/servers/okship-hq/okship) · [Glama Remote Connector](https://glama.ai/mcp/connectors/io.github.okship-hq/okship).
 
 ## Local stdio MCP (full control)
 First install: \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`
