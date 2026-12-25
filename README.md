@@ -1,6 +1,6 @@
 # okship
 
-[![okship MCP server](https://glama.ai/mcp/servers/okship-hq/okship/badges/score.svg)](https://glama.ai/mcp/servers/okship-hq/okship)
+[![okship MCP server](https://glama.ai/mcp/servers/okship-hq/okship/badges/score.svg)](https://glama.ai/mcp/servers/okship-hq/okship) [![okship AI Ready](https://okship.vyrakit.com/api/v1/badge/domain/okship.vyrakit.com.svg)](https://okship.vyrakit.com/report/okship.vyrakit.com) [![Live 100/100 Demo](https://okship.vyrakit.com/api/v1/badge/domain/okship-showcase.vercel.app.svg)](https://okship-showcase.vercel.app)
 
 **Agent-native SaaS launch control plane.** AI runs `init → add → doctor → deploy → audit → launch`. Humans only approve auth, confirmations, and (post-beta) payments.
 
@@ -15,7 +15,7 @@
 - **Fixed exit codes**: `0` OK · `10` input · `20` auth gate · `21` payment gate (reserved) · `22` confirm gate · `23` input gate · `40` mandate exceeded (reserved).
 - **Deterministic zero-LLM audit**: 100-point check across security, SEO, AI discoverability (`llms.txt`, AI crawlers, JSON-LD, Markdown negotiation), social cards, compliance, and performance.
 - **Production AI SaaS stack in 1 command (`--stack ai-saas`)**: 9 modular blocks (`db`, `auth` w/ Magic Links + `cookieCache`, `billing` w/ Stripe + Lemon Squeezy + Paddle + Creem + webhook auto-credit grants, atomic `credits`, streaming `ai`, 3-theme `ui`, `email`, Markdown `blog` w/ RSS & per-post OG cards, and Founder `admin` w/ CSV export).
-- **Real dogfooded live showcase (zero manual edits, 100/100 live audit)**: Try signing up & streaming real AI at [okship-showcase.vercel.app](https://okship-showcase.vercel.app) · Inspect generated code at [okship-hq/showcase](https://github.com/okship-hq/showcase) · [10-Minute Deploy Guide](https://okship.vyrakit.com/docs/deploy) · [Interactive Playground](https://okship.vyrakit.com/demo) · [30-Site AI Leaderboard](https://okship.vyrakit.com/leaderboard).
+- **Real dogfooded live showcase (zero manual edits, 100/100 live audit)**: Try signing up & streaming real AI at [okship-showcase.vercel.app](https://okship-showcase.vercel.app) · Inspect generated code at [okship-hq/showcase](https://github.com/okship-hq/showcase) · [10-Minute Deploy Guide](https://okship.vyrakit.com/docs/deploy) · [Interactive Playground](https://okship.vyrakit.com/demo) · [67-Site AI Leaderboard](https://okship.vyrakit.com/leaderboard) · [Open Metrics](https://okship.vyrakit.com/stats).
 - **Built for discovery**: Official MCP Registry (`io.github.okship-hq/okship`), [Glama MCP Server](https://glama.ai/mcp/servers/okship-hq/okship), Agent Skills (`npx skills add okship-hq/okship`), A2A agent card, OpenAPI 3.1, and `llms.txt`.
 
 ## Try okship on Glama
