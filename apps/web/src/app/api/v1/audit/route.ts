@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { buildAuditFixPrompt, DnsLookupError, runAudit, SsrfBlockedError } from '@okship/core';
-import { checkRateLimit, saveAudit } from '@/lib/store';
+import { checkRateLimit, extractDomainSlug, recordTelemetryEvent, saveAudit } from '@/lib/store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,6 +34,12 @@ export async function POST(req: NextRequest) {
   try {
     const result = await runAudit(parsed.data.url);
     const saved = await saveAudit(result);
+    void recordTelemetryEvent({
+      kind: 'audit',
+      path: `/report/${extractDomainSlug(result.final_url || result.url)}`,
+      ip,
+      ua: req.headers.get('user-agent')
+    });
     const origin = req.nextUrl.origin;
     return NextResponse.json({
       id: saved.id,

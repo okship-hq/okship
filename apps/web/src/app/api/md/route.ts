@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getErrorDef } from '@okship/protocol';
 import { getDocBySlug, LLMS_TXT, PRICING_MARKDOWN } from '@/lib/content';
+import { recordTelemetryEvent } from '@/lib/store';
 
 export function GET(req: NextRequest) {
   const rawPath = req.nextUrl.searchParams.get('path') ?? '/llms.txt';
@@ -27,6 +28,13 @@ export function GET(req: NextRequest) {
       headers: { 'content-type': 'text/markdown; charset=utf-8' }
     });
   }
+
+  void recordTelemetryEvent({
+    kind: 'markdown',
+    path: rawPath,
+    ip: req.headers.get('x-forwarded-for'),
+    ua: req.headers.get('user-agent')
+  });
 
   return new NextResponse(body, {
     status: 200,

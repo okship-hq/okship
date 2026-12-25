@@ -1,6 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createRemoteMcpServer } from '@okship/mcp';
-import { checkRateLimit } from '@/lib/store';
+import { checkRateLimit, recordTelemetryEvent } from '@/lib/store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +14,30 @@ async function handle(req: Request): Promise<Response> {
       { status: 429, headers: { 'content-type': 'application/json' } }
     );
   }
+
+  let toolName = req.method === 'GET' ? 'mcp:sse_probe' : 'mcp:rpc';
+  if (req.method === 'POST') {
+    try {
+      const peek = (await req.clone().json()) as {
+        method?: string;
+        params?: { name?: string };
+      };
+      if (peek?.method === 'tools/call' && peek?.params?.name) {
+        toolName = `tool:${peek.params.name}`;
+      } else if (peek?.method) {
+        toolName = `rpc:${peek.method}`;
+      }
+    } catch {
+      // ignore non-json bodies
+    }
+  }
+  void recordTelemetryEvent({
+    kind: 'mcp',
+    path: '/mcp',
+    ip,
+    ua: req.headers.get('user-agent'),
+    tool: toolName
+  });
 
   const server = createRemoteMcpServer();
   const transport = new WebStandardStreamableHTTPServerTransport({

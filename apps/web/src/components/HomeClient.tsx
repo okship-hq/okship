@@ -199,7 +199,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               href="/leaderboard"
               className="rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-2 text-[#fcd34d] transition hover:border-[#f59e0b]"
             >
-              30-Site AI Leaderboard →
+              67-Site AI Leaderboard →
             </Link>
             <Link
               href="/audit"

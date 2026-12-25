@@ -1,0 +1,205 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { SiteHeader } from '@/components/SiteHeader';
+import { getTelemetrySummary } from '@/lib/store';
+import { LEADERBOARD_ENTRIES } from '@/lib/leaderboard-data';
+
+export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'Open Metrics & Live Usage — okship',
+  description:
+    'Real-time privacy-safe open metrics for okship: unique visitors, remote MCP agent calls, live URL audits, AI Markdown fetches, and top referrers.',
+  alternates: { canonical: 'https://okship.vyrakit.com/stats' }
+};
+
+export default async function StatsPage() {
+  const stats = await getTelemetrySummary();
+  const totalInteractions =
+    stats.totals.pageview +
+    stats.totals.mcp +
+    stats.totals.audit +
+    stats.totals.markdown +
+    stats.totals.badge +
+    stats.totals.cli;
+
+  return (
+    <div className="min-h-screen bg-[#0b0d10] console-grid">
+      <SiteHeader />
+      <main className="mx-auto max-w-6xl px-4 pb-24 pt-10 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#232832] bg-[#111419] px-3 py-1 font-mono-tabular text-xs text-[#10b981]">
+              ● OPEN STARTUP METRICS · Zero Cookies · Privacy-Safe HyperLogLog ({stats.backend})
+            </div>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              Live Traffic &amp; Agent Telemetry
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm text-[#98a1b0]">
+              Real-time anonymous counters across web visitors, remote MCP agents (<code className="font-mono-tabular text-white">/mcp</code>), deterministic launch audits, and AI Markdown/Skill fetches. Raw IPs are never stored.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href="/stats"
+              className="rounded-xl border border-[#232832] bg-[#111419] px-4 py-2 font-mono-tabular text-xs text-white hover:border-[#10b981]"
+            >
+              Refresh Live Data ↻
+            </a>
+            <a
+              href="/api/v1/stats"
+              className="rounded-xl bg-[#10b981] px-4 py-2 font-mono-tabular text-xs font-semibold text-[#052e16] hover:bg-[#34d399]"
+            >
+              JSON API (/api/v1/stats)
+            </a>
+          </div>
+        </div>
+
+        {/* Primary KPI Grid */}
+        <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#10b981]/40 bg-[#111419] p-5">
+            <div className="text-xs text-[#98a1b0]">Unique Visitors &amp; Agents</div>
+            <div className="mt-1 font-mono-tabular text-3xl font-semibold text-white">
+              {stats.unique_visitors_all.toLocaleString()}
+            </div>
+            <div className="mt-1 font-mono-tabular text-xs text-[#6ee7b7]">
+              Today: {stats.unique_visitors_today.toLocaleString()} · Goal: 1,000
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-5">
+            <div className="text-xs text-[#98a1b0]">Web Pageviews</div>
+            <div className="mt-1 font-mono-tabular text-3xl font-semibold text-white">
+              {stats.totals.pageview.toLocaleString()}
+            </div>
+            <div className="mt-1 font-mono-tabular text-xs text-[#667085]">
+              Today: {stats.today_totals.pageview.toLocaleString()} · Total events: {totalInteractions.toLocaleString()}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-5">
+            <div className="text-xs text-[#98a1b0]">Remote MCP &amp; AI Doc Reads</div>
+            <div className="mt-1 font-mono-tabular text-3xl font-semibold text-white">
+              {(stats.totals.mcp + stats.totals.markdown).toLocaleString()}
+            </div>
+            <div className="mt-1 font-mono-tabular text-xs text-[#667085]">
+              {stats.totals.mcp} MCP calls ({stats.unique_mcp_agents} unique agents) · {stats.totals.markdown} MD reads
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-5">
+            <div className="text-xs text-[#98a1b0]">Audits &amp; Indexed Sites</div>
+            <div className="mt-1 font-mono-tabular text-3xl font-semibold text-white">
+              {(stats.totals.audit + LEADERBOARD_ENTRIES.length).toLocaleString()}
+            </div>
+            <div className="mt-1 font-mono-tabular text-xs text-[#667085]">
+              {LEADERBOARD_ENTRIES.length} public index reports · {stats.totals.audit} live on-demand audits · {stats.totals.badge} badge hits
+            </div>
+          </div>
+        </section>
+
+        {/* Top Referrers & Top Pages */}
+        <section className="mt-6 grid gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">Top Traffic Sources (Referrers)</h2>
+              <span className="font-mono-tabular text-xs text-[#667085]">Live HTTP Referer</span>
+            </div>
+            {stats.top_referers.length === 0 ? (
+              <p className="mt-4 text-xs text-[#667085]">Collecting live referrer events…</p>
+            ) : (
+              <ul className="mt-4 divide-y divide-[#1d222c] text-sm">
+                {stats.top_referers.map((item) => (
+                  <li key={item.key} className="flex items-center justify-between py-2.5">
+                    <span className="font-mono-tabular text-xs text-[#d4d4d8]">{item.key}</span>
+                    <span className="font-mono-tabular text-xs font-semibold text-[#10b981]">
+                      {item.count.toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">Top Pages &amp; Agent Endpoints</h2>
+              <span className="font-mono-tabular text-xs text-[#667085]">Path Breakdown</span>
+            </div>
+            {stats.top_paths.length === 0 ? (
+              <p className="mt-4 text-xs text-[#667085]">Collecting route hits…</p>
+            ) : (
+              <ul className="mt-4 divide-y divide-[#1d222c] text-sm">
+                {stats.top_paths.map((item) => (
+                  <li key={item.key} className="flex items-center justify-between py-2.5">
+                    <span className="font-mono-tabular text-xs text-[#d4d4d8]">{item.key}</span>
+                    <span className="font-mono-tabular text-xs font-semibold text-white">
+                      {item.count.toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* MCP Tool Calls & Live Showcase Proof */}
+        <section className="mt-6 grid gap-4 md:grid-cols-12">
+          <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6 md:col-span-5">
+            <h2 className="text-base font-semibold text-white">Remote MCP Tool Invocations</h2>
+            {stats.mcp_tools.length === 0 ? (
+              <p className="mt-3 text-xs text-[#667085]">
+                Connect any MCP client to <code className="font-mono-tabular text-white">https://okship.vyrakit.com/mcp</code> to invoke <code className="font-mono-tabular text-white">audit_url</code>, <code className="font-mono-tabular text-white">compare_urls</code>, or <code className="font-mono-tabular text-white">generate_launch_files</code>.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y divide-[#1d222c]">
+                {stats.mcp_tools.map((t) => (
+                  <li key={t.key} className="flex items-center justify-between py-2 font-mono-tabular text-xs">
+                    <span className="text-[#d4d4d8]">{t.key}</span>
+                    <span className="text-[#10b981]">{t.count.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-col justify-between rounded-2xl border border-[#10b981]/40 bg-[#111419] p-6 md:col-span-7">
+            <div>
+              <div className="font-mono-tabular text-xs text-[#10b981]">LIVE DOGFOODED PROOF · 100/100 GRADE A</div>
+              <h2 className="mt-2 text-lg font-semibold text-white">
+                Inspect a real Next.js 16 AI SaaS generated in 1 command
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-[#98a1b0]">
+                We ran <code className="font-mono-tabular text-white">npx okship-hq/cli init shippulse-ai --stack ai-saas</code> and deployed it directly to Vercel with Better Auth, OpenRouter streaming AI, atomic credits, and 25/25 AI discoverability.
+              </p>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <a
+                href="https://okship-showcase.vercel.app"
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl bg-[#10b981] px-4 py-2 text-xs font-semibold text-[#052e16] hover:bg-[#34d399]"
+              >
+                Open Live Generated App ↗
+              </a>
+              <a
+                href="https://github.com/okship-hq/showcase"
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl border border-[#232832] px-4 py-2 text-xs text-white hover:border-[#10b981]"
+              >
+                Inspect Generated Repo ↗
+              </a>
+              <Link
+                href="/leaderboard"
+                className="rounded-xl border border-[#232832] px-4 py-2 text-xs text-[#98a1b0] hover:text-white"
+              >
+                View Benchmark Index →
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

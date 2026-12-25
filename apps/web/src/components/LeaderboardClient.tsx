@@ -4,6 +4,7 @@ import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from './SiteHeader';
 import {
+  getLeaderboardDomain,
   LEADERBOARD_ENTRIES,
   LEADERBOARD_SNAPSHOT_DATE,
   type LeaderboardCategory,
@@ -206,14 +207,15 @@ export function LeaderboardClient() {
   };
 
   const buildShareTweet = (entry: LiveEntry, rank: number) => {
-    const shareLink = entry.shareUrl ?? 'https://okship.vyrakit.com/leaderboard';
+    const domain = getLeaderboardDomain(entry.final_url || entry.url);
+    const shareLink = entry.shareUrl ?? `https://okship.vyrakit.com/report/${domain}`;
     const topGap = entry.failing_checks[0]?.title;
     if (entry.isUserSite) {
       return `${entry.name} scored ${entry.score}/100 (Grade ${entry.grade}, #${rank}) on the 2026 AI Discoverability & Launch Readiness Index (AI Discovery ${entry.category_scores.ai_discovery.earned}/25).\n\nBenchmark your SaaS free: ${shareLink}`;
     }
     const mention = entry.handle ? ` (${entry.handle})` : '';
     const gapLine = topGap ? ` Top gap: ${topGap}.` : ' Passed all 23 checks.';
-    return `Audited ${entry.name}${mention} with okship's open-source MCP server: ${entry.score}/100 (Grade ${entry.grade}) — AI Discovery ${entry.category_scores.ai_discovery.earned}/25.${gapLine}\n\nFull 30-site leaderboard + AI fix prompts: ${shareLink}`;
+    return `Audited ${entry.name}${mention} with okship's open-source MCP server: ${entry.score}/100 (Grade ${entry.grade}) — AI Discovery ${entry.category_scores.ai_discovery.earned}/25.${gapLine}\n\nFull report + AI fix prompt: ${shareLink}`;
   };
 
   return (
@@ -230,7 +232,7 @@ export function LeaderboardClient() {
               2026 AI Discoverability &amp; Launch Readiness Index
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#98a1b0]">
-              We ran <strong className="text-white">okship&apos;s deterministic 100-point audit</strong> (0 LLM guessing, 23 live HTTP checks) across 30 famous SaaS boilerplates, AI dev tools, and developer infrastructure sites. Click any row to inspect exact failures, re-audit live, or copy a 1-click AI fix prompt.
+              We ran <strong className="text-white">okship&apos;s deterministic 100-point audit</strong> (0 LLM guessing, 23 live HTTP checks) across {LEADERBOARD_ENTRIES.length} famous SaaS boilerplates, AI dev tools, and developer infrastructure sites. Click any row to inspect exact failures, embed an SVG score badge, or open its full report page.
             </p>
           </div>
           <div className="flex gap-2">
@@ -252,7 +254,7 @@ export function LeaderboardClient() {
         {/* Key Findings Stat Cards */}
         <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-[#232832] bg-[#111419] p-4">
-            <div className="text-xs text-[#98a1b0]">Avg score (29 external sites)</div>
+            <div className="text-xs text-[#98a1b0]">Avg score ({stats.totalExt} external sites)</div>
             <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
               {stats.avgScore} <span className="text-sm font-normal text-[#667085]">/ 100</span>
             </div>
@@ -478,14 +480,31 @@ export function LeaderboardClient() {
                               >
                                 {reauditingUrl === entry.url ? 'Re-auditing…' : 'Re-audit Live'}
                               </button>
-                              {entry.shareUrl && (
+                                <button
+                                  type="button"
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    const dom = getLeaderboardDomain(entry.final_url || entry.url);
+                                    copy(
+                                      `[![okship AI Ready](https://okship.vyrakit.com/api/v1/badge/domain/${dom}.svg)](https://okship.vyrakit.com/report/${dom})`,
+                                      `badge:${entry.url}`
+                                    );
+                                  }}
+                                  className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-1.5 font-mono-tabular text-xs text-white hover:border-[#10b981]"
+                                >
+                                  {copiedKey === `badge:${entry.url}` ? 'Copied Badge!' : 'Copy README Badge'}
+                                </button>
                                 <Link
-                                  href={entry.shareUrl.replace('https://okship.vyrakit.com', '')}
+                                  href={
+                                    entry.shareUrl
+                                      ? entry.shareUrl.replace('https://okship.vyrakit.com', '')
+                                      : `/report/${getLeaderboardDomain(entry.final_url || entry.url)}`
+                                  }
+                                  onClick={(ev) => ev.stopPropagation()}
                                   className="rounded-lg border border-[#10b981]/40 px-3 py-1.5 font-mono-tabular text-xs text-[#6ee7b7] hover:bg-[#10b981]/10"
                                 >
-                                  Open Report →
+                                  Full Report →
                                 </Link>
-                              )}
                             </div>
                           </div>
 

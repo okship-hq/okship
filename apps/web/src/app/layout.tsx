@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { TelemetryBeacon } from '@/components/TelemetryBeacon';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <TelemetryBeacon />
         {children}
       </body>
     </html>

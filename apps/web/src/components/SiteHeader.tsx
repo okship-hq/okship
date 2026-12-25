@@ -20,6 +20,7 @@ export function SiteHeader({ right }: { right?: React.ReactNode }) {
             <Link href="/audit" className="transition hover:text-white">Free Audit</Link>
             <Link href="/docs" className="transition hover:text-white">Docs</Link>
             <Link href="/pricing" className="transition hover:text-white">Pricing</Link>
+            <Link href="/stats" className="transition hover:text-white">Stats</Link>
           </nav>
         </div>
         <div className="flex items-center gap-3">

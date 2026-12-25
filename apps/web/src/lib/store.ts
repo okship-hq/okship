@@ -604,6 +604,17 @@ export async function listReceiptsForUser(userId: string): Promise<StoredReceipt
   return loadLocalStore().receipts.filter((r) => r.user_id === userId || r.user_id === null).slice(0, 100);
 }
 
+export function extractDomainSlug(urlOrHost: string): string {
+  const trimmed = urlOrHost.trim().toLowerCase();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    return parsed.hostname.replace(/^www\./, '');
+  } catch {
+    return trimmed.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0] ?? '';
+  }
+}
+
 export async function saveAudit(result: AuditResult): Promise<StoredAudit> {
   const rec: StoredAudit = {
     id: makeId('aud'),
@@ -613,9 +624,13 @@ export async function saveAudit(result: AuditResult): Promise<StoredAudit> {
     result,
     created_at: new Date().toISOString()
   };
+  const domain = extractDomainSlug(result.final_url || result.url);
 
   if (redisConfig()) {
     await rcmd('SET', `okship:audit:${rec.id}`, JSON.stringify(rec), 'EX', 60 * 60 * 24 * 30);
+    if (domain) {
+      await rcmd('SET', `okship:audit_domain:${domain}`, JSON.stringify(rec), 'EX', 60 * 60 * 24 * 30);
+    }
     return rec;
   }
 
@@ -624,6 +639,20 @@ export async function saveAudit(result: AuditResult): Promise<StoredAudit> {
   store.audits = store.audits.slice(0, 200);
   saveLocalStore(store);
   return rec;
+}
+
+export async function getLatestAuditByDomain(domainOrUrl: string): Promise<StoredAudit | null> {
+  const domain = extractDomainSlug(domainOrUrl);
+  if (!domain) return null;
+  if (redisConfig()) {
+    const raw = await rcmd<string>('GET', `okship:audit_domain:${domain}`);
+    return raw ? (JSON.parse(raw) as StoredAudit) : null;
+  }
+  return (
+    loadLocalStore().audits.find(
+      (a) => extractDomainSlug(a.result.final_url || a.url) === domain
+    ) ?? null
+  );
 }
 
 export async function getAuditById(id: string): Promise<StoredAudit | null> {
@@ -715,4 +744,253 @@ export async function checkRateLimit(
   }
   bucket.count += 1;
   return { allowed: true, remaining: max - bucket.count };
+}
+
+export type TelemetryEventKind = 'pageview' | 'mcp' | 'audit' | 'badge' | 'cli' | 'markdown';
+
+export interface TelemetrySummary {
+  backend: 'upstash-redis' | 'local-file';
+  generated_at: string;
+  unique_visitors_all: number;
+  unique_visitors_today: number;
+  unique_mcp_agents: number;
+  waitlist_signups: number;
+  registered_users: number;
+  totals: Record<TelemetryEventKind, number>;
+  today_totals: Record<TelemetryEventKind, number>;
+  top_paths: Array<{ key: string; count: number }>;
+  top_referers: Array<{ key: string; count: number }>;
+  mcp_tools: Array<{ key: string; count: number }>;
+}
+
+interface MemoryMetricsShape {
+  uvAll: Set<string>;
+  uvToday: Map<string, Set<string>>;
+  uvMcp: Set<string>;
+  totals: Record<TelemetryEventKind, number>;
+  daily: Map<string, Record<TelemetryEventKind, number>>;
+  paths: Map<string, number>;
+  referers: Map<string, number>;
+  mcpTools: Map<string, number>;
+}
+
+const gMetrics = globalThis as unknown as { __okshipMetrics?: MemoryMetricsShape };
+function memMetrics(): MemoryMetricsShape {
+  if (!gMetrics.__okshipMetrics) {
+    gMetrics.__okshipMetrics = {
+      uvAll: new Set(),
+      uvToday: new Map(),
+      uvMcp: new Set(),
+      totals: { pageview: 0, mcp: 0, audit: 0, badge: 0, cli: 0, markdown: 0 },
+      daily: new Map(),
+      paths: new Map(),
+      referers: new Map(),
+      mcpTools: new Map()
+    };
+  }
+  return gMetrics.__okshipMetrics;
+}
+
+function normalizeRefererHost(referer?: string | null): string {
+  if (!referer) return 'direct';
+  try {
+    const host = new URL(referer).hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      !host ||
+      host === 'okship.vyrakit.com' ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.vercel.app') && host.startsWith('okship-web')
+    ) {
+      return '';
+    }
+    if (host === 't.co') return 'x.com (t.co)';
+    if (host === 'old.reddit.com' || host === 'out.reddit.com') return 'reddit.com';
+    if (host === 'link.juejin.cn') return 'juejin.cn';
+    if (host === 'link.zhihu.com') return 'zhihu.com';
+    return host;
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeMetricPath(rawPath?: string): string {
+  if (!rawPath) return '';
+  const cleaned = rawPath.split('?')[0]?.trim().slice(0, 100) || '/';
+  return cleaned.startsWith('/') || cleaned.includes('.') ? cleaned : `/${cleaned}`;
+}
+
+function parseRedisHash(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw) return out;
+  if (Array.isArray(raw)) {
+    for (let i = 0; i < raw.length - 1; i += 2) {
+      const k = String(raw[i] ?? '');
+      const v = Number(raw[i + 1] ?? 0);
+      if (k) out[k] = Number.isFinite(v) ? v : 0;
+    }
+    return out;
+  }
+  if (typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      const n = Number(v ?? 0);
+      out[k] = Number.isFinite(n) ? n : 0;
+    }
+  }
+  return out;
+}
+
+function topSorted(mapObj: Record<string, number>, limit = 12): Array<{ key: string; count: number }> {
+  return Object.entries(mapObj)
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+}
+
+async function rpipeline(commands: (string | number)[][]): Promise<unknown[] | null> {
+  const cfg = redisConfig();
+  if (!cfg || commands.length === 0) return null;
+  const res = await fetch(`${cfg.url}/pipeline`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${cfg.token}`,
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify(commands),
+    cache: 'no-store'
+  });
+  if (!res.ok) return null;
+  const rows = (await res.json()) as Array<{ result?: unknown }>;
+  return Array.isArray(rows) ? rows.map((r) => r?.result ?? null) : null;
+}
+
+export async function recordTelemetryEvent(input: {
+  kind: TelemetryEventKind;
+  path?: string;
+  referer?: string | null;
+  ip?: string | null;
+  ua?: string | null;
+  tool?: string;
+}): Promise<void> {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const ipClean = (input.ip ?? '').split(',')[0]?.trim() || '';
+    const uaClean = (input.ua ?? '').slice(0, 160);
+    const isRealVisitor = Boolean(ipClean && ipClean !== 'local' && ipClean !== '127.0.0.1' && ipClean !== '::1');
+    const allHash = isRealVisitor
+      ? crypto.createHash('sha256').update(`okship-uv-all:${ipClean}:${uaClean}`).digest('hex').slice(0, 20)
+      : '';
+    const dayHash = isRealVisitor
+      ? crypto.createHash('sha256').update(`okship-uv-day:${today}:${ipClean}:${uaClean}`).digest('hex').slice(0, 20)
+      : '';
+    const cleanPath = sanitizeMetricPath(input.path);
+    const refHost = input.kind === 'pageview' ? normalizeRefererHost(input.referer) : '';
+    const cleanTool = input.tool?.trim().slice(0, 64) || '';
+
+    if (redisConfig()) {
+      const cmds: (string | number)[][] = [
+        ['HINCRBY', 'okship:metrics:totals', input.kind, 1],
+        ['HINCRBY', `okship:metrics:daily:${today}`, input.kind, 1]
+      ];
+      if (isRealVisitor) {
+        cmds.push(['PFADD', 'okship:metrics:uv:all', allHash]);
+        cmds.push(['PFADD', `okship:metrics:uv:${today}`, dayHash]);
+        if (input.kind === 'mcp') {
+          cmds.push(['PFADD', 'okship:metrics:uv:mcp', allHash]);
+        }
+      }
+      if (cleanPath) {
+        cmds.push(['HINCRBY', 'okship:metrics:paths', cleanPath, 1]);
+      }
+      if (refHost) {
+        cmds.push(['HINCRBY', 'okship:metrics:referers', refHost, 1]);
+      }
+      if (cleanTool) {
+        cmds.push(['HINCRBY', 'okship:metrics:mcp_tools', cleanTool, 1]);
+      }
+      await rpipeline(cmds);
+      return;
+    }
+
+    const m = memMetrics();
+    m.totals[input.kind] = (m.totals[input.kind] ?? 0) + 1;
+    const d = m.daily.get(today) ?? { pageview: 0, mcp: 0, audit: 0, badge: 0, cli: 0, markdown: 0 };
+    d[input.kind] = (d[input.kind] ?? 0) + 1;
+    m.daily.set(today, d);
+    if (allHash) {
+      m.uvAll.add(allHash);
+      const set = m.uvToday.get(today) ?? new Set<string>();
+      set.add(dayHash);
+      m.uvToday.set(today, set);
+      if (input.kind === 'mcp') m.uvMcp.add(allHash);
+    }
+    if (cleanPath) m.paths.set(cleanPath, (m.paths.get(cleanPath) ?? 0) + 1);
+    if (refHost) m.referers.set(refHost, (m.referers.get(refHost) ?? 0) + 1);
+    if (cleanTool) m.mcpTools.set(cleanTool, (m.mcpTools.get(cleanTool) ?? 0) + 1);
+  } catch {
+    // Telemetry is strictly best-effort and never breaks user flows
+  }
+}
+
+export async function getTelemetrySummary(): Promise<TelemetrySummary> {
+  const today = new Date().toISOString().slice(0, 10);
+  const emptyCounts = (): Record<TelemetryEventKind, number> => ({
+    pageview: 0,
+    mcp: 0,
+    audit: 0,
+    badge: 0,
+    cli: 0,
+    markdown: 0
+  });
+
+  if (redisConfig()) {
+    const res = await rpipeline([
+      ['HGETALL', 'okship:metrics:totals'],
+      ['HGETALL', `okship:metrics:daily:${today}`],
+      ['PFCOUNT', 'okship:metrics:uv:all'],
+      ['PFCOUNT', `okship:metrics:uv:${today}`],
+      ['PFCOUNT', 'okship:metrics:uv:mcp'],
+      ['HGETALL', 'okship:metrics:paths'],
+      ['HGETALL', 'okship:metrics:referers'],
+      ['HGETALL', 'okship:metrics:mcp_tools'],
+      ['HLEN', 'okship:waitlist'],
+      ['HLEN', 'okship:users_by_email']
+    ]);
+    if (res) {
+      const totalsRaw = parseRedisHash(res[0]);
+      const todayRaw = parseRedisHash(res[1]);
+      return {
+        backend: 'upstash-redis',
+        generated_at: new Date().toISOString(),
+        unique_visitors_all: Number(res[2] ?? 0),
+        unique_visitors_today: Number(res[3] ?? 0),
+        unique_mcp_agents: Number(res[4] ?? 0),
+        waitlist_signups: Number(res[8] ?? 0),
+        registered_users: Number(res[9] ?? 0),
+        totals: { ...emptyCounts(), ...(totalsRaw as Partial<Record<TelemetryEventKind, number>>) },
+        today_totals: { ...emptyCounts(), ...(todayRaw as Partial<Record<TelemetryEventKind, number>>) },
+        top_paths: topSorted(parseRedisHash(res[5]), 15),
+        top_referers: topSorted(parseRedisHash(res[6]), 15),
+        mcp_tools: topSorted(parseRedisHash(res[7]), 10)
+      };
+    }
+  }
+
+  const m = memMetrics();
+  const store = loadLocalStore();
+  return {
+    backend: 'local-file',
+    generated_at: new Date().toISOString(),
+    unique_visitors_all: m.uvAll.size,
+    unique_visitors_today: m.uvToday.get(today)?.size ?? 0,
+    unique_mcp_agents: m.uvMcp.size,
+    waitlist_signups: store.waitlist.length,
+    registered_users: store.users.length,
+    totals: { ...m.totals },
+    today_totals: { ...(m.daily.get(today) ?? emptyCounts()) },
+    top_paths: topSorted(Object.fromEntries(m.paths), 15),
+    top_referers: topSorted(Object.fromEntries(m.referers), 15),
+    mcp_tools: topSorted(Object.fromEntries(m.mcpTools), 10)
+  };
 }
