@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from './SiteHeader';
+import { trackUserAction } from './TelemetryBeacon';
 
 type DemoTheme = 'obsidian' | 'alabaster' | 'terminal';
 type DemoProvider = 'stripe' | 'lemonsqueezy' | 'paddle' | 'creem';
@@ -157,6 +158,7 @@ export function DemoPlaygroundClient() {
   };
 
   const copyCli = async () => {
+    trackUserAction('demo_copy_cli', `${stack}:${provider}:${theme}`);
     try {
       await navigator.clipboard.writeText(cliCmd);
       setCopied(true);
@@ -167,6 +169,7 @@ export function DemoPlaygroundClient() {
   };
 
   const simulatePurchase = (kind: 'pro' | 'lifetime' | 'credits') => {
+    trackUserAction('demo_webhook', `${provider}:${kind}`);
     const pm = PROVIDER_META[provider];
     const amt = kind === 'lifetime' ? 149 : kind === 'credits' ? 15 : annual ? 180 : 19;
     const bonus = kind === 'lifetime' ? 2000 : kind === 'credits' ? 500 : 500;

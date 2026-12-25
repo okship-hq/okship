@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from './SiteHeader';
+import { trackUserAction } from './TelemetryBeacon';
 
 const AGENT_PROMPTS = [
   {
@@ -56,7 +57,8 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [simPhase, setSimPhase] = useState<SimPhase>('paused');
 
-  const copy = async (text: string, key: string) => {
+  const copy = async (text: string, key: string, target?: string) => {
+    trackUserAction(`copy_${key}`, target);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
@@ -79,7 +81,10 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
       </button>
       <button
         type="button"
-        onClick={() => setMode('agent')}
+        onClick={() => {
+          setMode('agent');
+          trackUserAction('view_agent_markdown');
+        }}
         className={`rounded-full px-3 py-1 transition ${
           mode === 'agent' ? 'bg-[#10b981] text-[#052e16] font-semibold' : 'text-[#98a1b0] hover:text-white'
         }`}
@@ -155,7 +160,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               </div>
               <button
                 type="button"
-                onClick={() => copy(selectedAgent.prompt, 'prompt')}
+                onClick={() => copy(selectedAgent.prompt, 'prompt', selectedAgent.id)}
                 className="rounded-md bg-[#10b981] px-3 py-1 font-mono-tabular text-xs font-semibold text-[#052e16] transition hover:bg-[#34d399]"
               >
                 {copiedKey === 'prompt' ? 'Copied!' : 'Copy prompt'}
@@ -185,6 +190,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               href="https://okship-showcase.vercel.app"
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackUserAction('open_showcase', 'hero')}
               className="rounded-lg bg-[#10b981] px-3.5 py-2 font-semibold text-[#052e16] transition hover:bg-[#34d399]"
             >
               Open Live Generated App (100/100) ↗
@@ -229,6 +235,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
                 href="https://okship-showcase.vercel.app"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackUserAction('open_showcase', 'card')}
                 className="rounded-xl bg-[#10b981] px-4 py-2.5 text-xs font-semibold text-[#052e16] hover:bg-[#34d399]"
               >
                 Try Live App ↗

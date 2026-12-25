@@ -153,80 +153,111 @@ export default async function StatsPage() {
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-[#232832] bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#98a1b0]">L1 · Just Looking (Browse / Handshake)</div>
+              <div className="font-mono-tabular text-[11px] text-[#98a1b0]">L1 · 进站浏览 (Browse Only)</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_1_browse_only}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                Read web pages, /SKILL.md, or MCP tools/list without running a tool yet
+                真实人类/Agent 浏览页面或读取 /SKILL.md，尚未点击复制或跑工具
               </div>
             </div>
 
             <div className="rounded-xl border border-[#f59e0b]/35 bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#fcd34d]">L2 · Active Trial (Ran Audit / Demo)</div>
+              <div className="font-mono-tabular text-[11px] text-[#fcd34d]">L2 · 意向与试用 (Copy / Audit / Demo)</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_2_active_trial}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                Executed MCP audit_url / compare_urls, web live audit, or /demo
+                复制了 npx/提示词、打开样板站、试玩 /demo，或跑了在线 URL 审计
               </div>
             </div>
 
             <div className="rounded-xl border border-[#38bdf8]/40 bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#7dd3fc]">L3 · Codegen &amp; CLI Scaffold</div>
+              <div className="font-mono-tabular text-[11px] text-[#7dd3fc]">L3 · 终端 CLI / 生成代码 (CLI &amp; Codegen)</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_3_scaffold_or_cli}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                Ran npx okship-hq/cli (init, add, doctor, audit, mcp) or generate_launch_files
+                终端真实运行 npx okship-hq/cli (init/add/doctor/audit/mcp) 或生成代码
               </div>
             </div>
 
             <div className="rounded-xl border border-[#10b981]/50 bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#6ee7b7]">L4 · Deep Multi-Step &amp; Deploy</div>
+              <div className="font-mono-tabular text-[11px] text-[#6ee7b7]">L4 · 深度多步构建 &amp; 部署 (Deep Usage)</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_4_deep_multi_step}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                3+ active tool/CLI runs, okship deploy/connect/db/billing, or human gate
+                连续执行 ≥3 步有效动作，或执行 deploy/connect/db/billing/授权留资
               </div>
             </div>
           </div>
 
-          {stats.lifecycle.actors.length > 0 && (
-            <div className="mt-5 overflow-x-auto border-t border-[#1d222c] pt-4">
-              <div className="mb-2 font-mono-tabular text-xs text-[#98a1b0]">
-                Per-Actor Lifecycle Journeys (chronological step progression)
-              </div>
+          <div className="mt-5 overflow-x-auto border-t border-[#1d222c] pt-4">
+            <div className="mb-2 flex items-center justify-between font-mono-tabular text-xs">
+              <span className="font-semibold text-white">
+                Real User &amp; Coding Agent Workflows ({stats.lifecycle.real_actors_total} real · bots excluded)
+              </span>
+              <span className="text-[#6ee7b7]">
+                Active L2+ Users: {stats.lifecycle.reached_stage_2_plus} · CLI/Codegen L3+: {stats.lifecycle.reached_stage_3_plus}
+              </span>
+            </div>
+            {stats.lifecycle.real_actors.length === 0 ? (
+              <p className="py-3 text-xs text-[#667085]">Waiting for real human or coding agent sessions…</p>
+            ) : (
               <table className="w-full text-left font-mono-tabular text-xs">
                 <thead className="border-b border-[#1d222c] text-[11px] text-[#667085]">
                   <tr>
-                    <th className="py-2 pr-3">Actor</th>
-                    <th className="py-2 pr-3">Client / Identity</th>
+                    <th className="py-2 pr-3">User / Agent</th>
+                    <th className="py-2 pr-3">Environment</th>
+                    <th className="py-2 pr-3">Source</th>
                     <th className="py-2 pr-3">Stage</th>
                     <th className="py-2 pr-3">Actions</th>
-                    <th className="py-2">Step-by-Step Journey</th>
+                    <th className="py-2">Real Usage Flow (Chronological)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1d222c] text-[#d4d4d8]">
-                  {stats.lifecycle.actors.map((a) => (
+                  {stats.lifecycle.real_actors.map((a) => (
                     <tr key={a.actor_id}>
                       <td className="py-2 pr-3 text-[#6ee7b7]">{a.actor_id}</td>
-                      <td className="max-w-[210px] truncate py-2 pr-3 text-white" title={a.label}>
+                      <td className="max-w-[180px] truncate py-2 pr-3 text-white" title={a.label}>
                         {a.label}
                       </td>
+                      <td className="py-2 pr-3 text-[#98a1b0]">{a.source || 'direct'}</td>
                       <td className="py-2 pr-3">{stagePill(a.max_stage, a.actor_type)}</td>
                       <td className="py-2 pr-3 text-[#98a1b0]">
-                        {a.real_actions} active / {a.total_events} total
+                        {a.real_actions} active / {a.total_events} hits
                       </td>
-                      <td className="py-2 text-[11px] text-[#98a1b0]">
+                      <td className="py-2 text-[11px] text-[#e4e4e7]">
                         {a.journey.join(' → ')}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            )}
+          </div>
+
+          {stats.lifecycle.probe_actors.length > 0 && (
+            <details className="mt-4 border-t border-[#1d222c] pt-3">
+              <summary className="cursor-pointer font-mono-tabular text-xs text-[#667085] hover:text-[#98a1b0]">
+                Show Automated Directory &amp; Registry Probes ({stats.lifecycle.directory_probes} bots separated from user metrics)
+              </summary>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-left font-mono-tabular text-xs">
+                  <tbody className="divide-y divide-[#1d222c] text-[#98a1b0]">
+                    {stats.lifecycle.probe_actors.map((a) => (
+                      <tr key={a.actor_id}>
+                        <td className="py-1.5 pr-3 text-[#667085]">{a.actor_id}</td>
+                        <td className="max-w-[240px] truncate py-1.5 pr-3">{a.label}</td>
+                        <td className="py-1.5 pr-3">{stagePill(a.max_stage, a.actor_type)}</td>
+                        <td className="py-1.5 text-[11px] text-[#667085]">{a.journey.join(' → ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           )}
         </section>
 

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { trackUserAction } from './TelemetryBeacon';
 
 export function ReportActionsClient(props: {
   domain: string;
@@ -17,6 +18,7 @@ export function ReportActionsClient(props: {
   const [error, setError] = useState<string | null>(null);
 
   const copy = async (text: string, key: string) => {
+    trackUserAction(`report_copy_${key}`, props.domain);
     try {
       await navigator.clipboard.writeText(text);
       setCopied(key);

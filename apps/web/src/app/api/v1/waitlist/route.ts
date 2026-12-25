@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { addToWaitlist } from '@/lib/store';
+import { addToWaitlist, recordTelemetryEvent } from '@/lib/store';
 
 const WaitlistSchema = z.object({
   email: z.string().email(),
@@ -26,5 +26,13 @@ export async function POST(req: NextRequest) {
     parsed.data.source,
     parsed.data.will_pay
   );
+  void recordTelemetryEvent({
+    kind: 'action',
+    path: '/pricing',
+    ip: req.headers.get('x-forwarded-for'),
+    ua: req.headers.get('user-agent'),
+    tool: 'conv:waitlist_signup',
+    targetHint: parsed.data.source || 'pricing'
+  });
   return NextResponse.json({ ok: true, id: entry.id, email: entry.email }, { status: 201 });
 }

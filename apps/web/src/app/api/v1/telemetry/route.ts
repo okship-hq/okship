@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkRateLimit, recordTelemetryEvent } from '@/lib/store';
+import { checkRateLimit, recordTelemetryEvent, type TelemetryEventKind } from '@/lib/store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,11 +11,12 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, { status: 204 });
   }
 
-  let kind: 'pageview' | 'cli' = 'pageview';
+  let kind: TelemetryEventKind = 'pageview';
   let path = '/';
   let referer = '';
-  let cliCommand = '';
-  let clientId = '';
+  let toolName: string | undefined;
+  let targetHint: string | undefined;
+  let clientId: string | undefined;
   try {
     const body = (await req.json()) as {
       kind?: string;
@@ -23,13 +24,25 @@ export async function POST(req: NextRequest) {
       referer?: string;
       command?: string;
       client_id?: string;
+      action?: string;
+      target?: string;
     };
     if (body?.kind === 'cli' && typeof body?.command === 'string') {
       kind = 'cli';
-      cliCommand = body.command.trim().slice(0, 40);
+      const cliCommand = body.command.trim().slice(0, 40);
       path = `cli:${cliCommand}`;
+      toolName = `cli:${cliCommand}`;
       if (typeof body.client_id === 'string') {
-        clientId = body.client_id.replace(/[^a-z0-9_-]/gi, '').slice(0, 24);
+        clientId = body.client_id.replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || undefined;
+      }
+    } else if (body?.kind === 'action' && typeof body?.action === 'string') {
+      kind = 'action';
+      const act = body.action.replace(/[^a-z0-9_:-]/gi, '').slice(0, 40);
+      if (typeof body?.path === 'string') path = body.path.slice(0, 120);
+      if (typeof body?.referer === 'string') referer = body.referer.slice(0, 300);
+      toolName = `act:${act}`;
+      if (typeof body?.target === 'string' && body.target.trim()) {
+        targetHint = body.target.trim().slice(0, 40);
       }
     } else {
       if (typeof body?.path === 'string') path = body.path.slice(0, 120);
@@ -45,8 +58,9 @@ export async function POST(req: NextRequest) {
     referer: referer || req.headers.get('referer'),
     ip,
     ua: req.headers.get('user-agent'),
-    tool: cliCommand ? `cli:${cliCommand}` : undefined,
-    clientId: clientId || undefined
+    tool: toolName,
+    targetHint,
+    clientId
   });
 
   return new NextResponse(null, { status: 204 });

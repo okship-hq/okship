@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth';
-import { createCloudGate, listGatesForUser, verifyDeviceToken } from '@/lib/store';
+import { createCloudGate, listGatesForUser, recordTelemetryEvent, verifyDeviceToken } from '@/lib/store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,6 +49,14 @@ export async function POST(req: NextRequest) {
     deviceId: device?.id ?? null,
     ...parsed.data,
     origin: req.nextUrl.origin
+  });
+  void recordTelemetryEvent({
+    kind: 'action',
+    path: `/approve/${gate.id}`,
+    ip: req.headers.get('x-forwarded-for'),
+    ua: req.headers.get('user-agent'),
+    tool: 'gate:cloud_approval',
+    targetHint: parsed.data.provider
   });
 
   return NextResponse.json(

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isBetaEmailLoginAllowed } from '@/lib/auth';
 import { isGitHubOAuthConfigured, isGoogleOAuthConfigured } from '@/lib/better-auth';
-import { createDeviceAuth } from '@/lib/store';
+import { createDeviceAuth, recordTelemetryEvent } from '@/lib/store';
 
 export async function POST(req: NextRequest) {
   if (!isGitHubOAuthConfigured() && !isGoogleOAuthConfigured() && !isBetaEmailLoginAllowed()) {
@@ -22,5 +22,12 @@ export async function POST(req: NextRequest) {
     // optional body
   }
   const auth = await createDeviceAuth(deviceName, req.nextUrl.origin);
+  void recordTelemetryEvent({
+    kind: 'action',
+    path: '/device',
+    ip: req.headers.get('x-forwarded-for'),
+    ua: req.headers.get('user-agent'),
+    tool: 'gate:device_login'
+  });
   return NextResponse.json(auth);
 }

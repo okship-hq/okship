@@ -746,7 +746,7 @@ export async function checkRateLimit(
   return { allowed: true, remaining: max - bucket.count };
 }
 
-export type TelemetryEventKind = 'pageview' | 'mcp' | 'audit' | 'badge' | 'cli' | 'markdown';
+export type TelemetryEventKind = 'pageview' | 'mcp' | 'audit' | 'badge' | 'cli' | 'markdown' | 'action';
 
 export type LifecycleActorType = 'directory_probe' | 'ai_agent' | 'cli_user' | 'web_human';
 
@@ -756,6 +756,7 @@ export interface ActorLifecycle {
   actor_id: string;
   actor_type: LifecycleActorType;
   label: string;
+  source?: string;
   max_stage: LifecycleStage;
   first_seen_at: string;
   last_seen_at: string;
@@ -773,6 +774,8 @@ export interface LifecycleFunnelSummary {
   stage_4_deep_multi_step: number;
   reached_stage_2_plus: number;
   reached_stage_3_plus: number;
+  real_actors: ActorLifecycle[];
+  probe_actors: ActorLifecycle[];
   actors: ActorLifecycle[];
 }
 
@@ -823,7 +826,7 @@ function memMetrics(): MemoryMetricsShape {
       uvAll: new Set(),
       uvToday: new Map(),
       uvMcp: new Set(),
-      totals: { pageview: 0, mcp: 0, audit: 0, badge: 0, cli: 0, markdown: 0 },
+      totals: { pageview: 0, mcp: 0, audit: 0, badge: 0, cli: 0, markdown: 0, action: 0 },
       daily: new Map(),
       paths: new Map(),
       referers: new Map(),
@@ -837,6 +840,22 @@ function memMetrics(): MemoryMetricsShape {
 }
 
 const DIRECTORY_PROBE_PATTERNS = [
+  'probe',
+  'prober',
+  'bot',
+  'crawler',
+  'spider',
+  'liveness',
+  'catalog',
+  'registry',
+  'sentineloracle',
+  'factanker',
+  'aptlynx',
+  'contextdog',
+  'rankshark',
+  'axios/',
+  'go-http-client',
+  'python-requests',
   'mcpbeat',
   'mcp-observatory',
   'mcpobservatory',
@@ -903,6 +922,13 @@ function computeEventStageAndStep(input: {
     }
     return { stage: 3, isRealAction: true, stepLabel: `cli:${cmd}` };
   }
+  if (input.kind === 'action') {
+    const act = input.cleanTool || 'act:click';
+    if (act.startsWith('conv:') || act.startsWith('gate:')) {
+      return { stage: 4, isRealAction: true, stepLabel: `${act}${hint}` };
+    }
+    return { stage: 2, isRealAction: true, stepLabel: `${act}${hint}` };
+  }
   if (input.kind === 'audit') {
     const dom = input.cleanPath.replace(/^\/report\//, '') || 'site';
     return { stage: 2, isRealAction: true, stepLabel: `web:audit(${dom})` };
@@ -938,6 +964,7 @@ function mergeActorEvent(
     actorId: string;
     actorType: LifecycleActorType;
     label: string;
+    source?: string;
     stage: LifecycleStage;
     isRealAction: boolean;
     stepLabel: string;
@@ -947,11 +974,9 @@ function mergeActorEvent(
   const prevReal = existing?.real_actions ?? 0;
   const nextReal = prevReal + (params.isRealAction ? 1 : 0);
   let nextStage: LifecycleStage = Math.max(existing?.max_stage ?? 1, params.stage) as LifecycleStage;
-  // Promote to Stage 4 (Deep Usage) once a real non-probe actor performs 3+ active tool/CLI actions
   if (params.actorType !== 'directory_probe' && nextReal >= 3 && nextStage < 4) {
     nextStage = 4;
   }
-  // If an actor initially looked like a probe at handshake, but now calls a real tool, promote actor_type to ai_agent
   let nextType: LifecycleActorType = existing?.actor_type ?? params.actorType;
   if (nextType === 'directory_probe' && params.isRealAction) {
     nextType = 'ai_agent';
@@ -963,7 +988,11 @@ function mergeActorEvent(
   if (journey[journey.length - 1] !== params.stepLabel) {
     journey.push(params.stepLabel);
   }
-  const trimmedJourney = journey.slice(-7);
+  const trimmedJourney = journey.slice(-8);
+  const resolvedSource =
+    existing?.source && existing.source !== 'direct'
+      ? existing.source
+      : params.source || existing?.source || undefined;
 
   return {
     actor_id: params.actorId,
@@ -972,6 +1001,7 @@ function mergeActorEvent(
       params.label && params.label !== 'unknown-agent' && params.label !== 'Web Visitor'
         ? params.label
         : existing?.label || params.label,
+    source: resolvedSource,
     max_stage: nextStage,
     first_seen_at: existing?.first_seen_at ?? params.nowIso,
     last_seen_at: params.nowIso,
@@ -986,10 +1016,14 @@ function summarizeLifecycle(
   mcpRecentFallback: McpRecentCall[]
 ): LifecycleFunnelSummary {
   const byId = new Map<string, ActorLifecycle>();
-  for (const a of actorsList) {
-    byId.set(a.actor_id, a);
+  for (const rawActor of actorsList) {
+    // Retroactively ensure zero-action scanner labels are classified as directory_probe
+    const reclassified: ActorLifecycle =
+      rawActor.real_actions === 0 && isDirectoryOrHealthProbe(rawActor.label, '')
+        ? { ...rawActor, actor_type: 'directory_probe' }
+        : rawActor;
+    byId.set(reclassified.actor_id, reclassified);
   }
-  // Hydrate any historical mcp_recent entries recorded before actor hash existed
   for (const ev of [...mcpRecentFallback].reverse()) {
     if (!byId.has(ev.agent_id)) {
       const isProbe = isDirectoryOrHealthProbe(ev.client, ev.ua);
@@ -1015,29 +1049,30 @@ function summarizeLifecycle(
   let stage_3_scaffold_or_cli = 0;
   let stage_4_deep_multi_step = 0;
 
+  const realList: ActorLifecycle[] = [];
+  const probeList: ActorLifecycle[] = [];
+
   for (const a of all) {
     if (a.actor_type === 'directory_probe') {
       directory_probes += 1;
+      probeList.push(a);
       continue;
     }
+    realList.push(a);
     if (a.max_stage === 1) stage_1_browse_only += 1;
     else if (a.max_stage === 2) stage_2_active_trial += 1;
     else if (a.max_stage === 3) stage_3_scaffold_or_cli += 1;
     else stage_4_deep_multi_step += 1;
   }
 
-  const real_actors_total =
-    stage_1_browse_only + stage_2_active_trial + stage_3_scaffold_or_cli + stage_4_deep_multi_step;
+  const real_actors_total = realList.length;
 
-  const sorted = all
-    .sort((a, b) => {
-      const aProbe = a.actor_type === 'directory_probe' ? 1 : 0;
-      const bProbe = b.actor_type === 'directory_probe' ? 1 : 0;
-      if (aProbe !== bProbe) return aProbe - bProbe;
-      if (b.max_stage !== a.max_stage) return b.max_stage - a.max_stage;
-      return b.last_seen_at.localeCompare(a.last_seen_at);
-    })
-    .slice(0, 25);
+  realList.sort((a, b) => {
+    if (b.max_stage !== a.max_stage) return b.max_stage - a.max_stage;
+    if (b.real_actions !== a.real_actions) return b.real_actions - a.real_actions;
+    return b.last_seen_at.localeCompare(a.last_seen_at);
+  });
+  probeList.sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at));
 
   return {
     directory_probes,
@@ -1048,7 +1083,9 @@ function summarizeLifecycle(
     stage_4_deep_multi_step,
     reached_stage_2_plus: stage_2_active_trial + stage_3_scaffold_or_cli + stage_4_deep_multi_step,
     reached_stage_3_plus: stage_3_scaffold_or_cli + stage_4_deep_multi_step,
-    actors: sorted
+    real_actors: realList.slice(0, 30),
+    probe_actors: probeList.slice(0, 20),
+    actors: [...realList.slice(0, 20), ...probeList.slice(0, 10)]
   };
 }
 
@@ -1179,7 +1216,8 @@ export async function recordTelemetryEvent(input: {
         ? crypto.createHash('sha256').update(`okship-uv-day:${today}:${seed}`).digest('hex').slice(0, 20)
         : '';
     const cleanPath = sanitizeMetricPath(input.path);
-    const refHost = input.kind === 'pageview' ? normalizeRefererHost(input.referer) : '';
+    const refHost =
+      input.kind === 'pageview' || input.kind === 'action' ? normalizeRefererHost(input.referer) : '';
     const cleanTool = input.tool?.trim().slice(0, 64) || '';
     const agentLabel = input.kind === 'mcp' ? classifyMcpAgentLabel(input.mcpClient, uaClean) : '';
 
@@ -1237,6 +1275,7 @@ export async function recordTelemetryEvent(input: {
               actorId,
               actorType,
               label: actorLabel,
+              source: refHost || (input.kind === 'cli' ? 'terminal-cli' : undefined),
               stage: stageInfo.stage,
               isRealAction: stageInfo.isRealAction,
               stepLabel: stageInfo.stepLabel,
@@ -1280,7 +1319,7 @@ export async function recordTelemetryEvent(input: {
 
     const m = memMetrics();
     m.totals[input.kind] = (m.totals[input.kind] ?? 0) + 1;
-    const d = m.daily.get(today) ?? { pageview: 0, mcp: 0, audit: 0, badge: 0, cli: 0, markdown: 0 };
+    const d = m.daily.get(today) ?? { pageview: 0, mcp: 0, audit: 0, badge: 0, cli: 0, markdown: 0, action: 0 };
     d[input.kind] = (d[input.kind] ?? 0) + 1;
     m.daily.set(today, d);
     if (allHash) {
@@ -1303,6 +1342,7 @@ export async function recordTelemetryEvent(input: {
         actorId,
         actorType,
         label: actorLabel,
+        source: refHost || (input.kind === 'cli' ? 'terminal-cli' : undefined),
         stage: stageInfo.stage,
         isRealAction: stageInfo.isRealAction,
         stepLabel: stageInfo.stepLabel,
@@ -1323,7 +1363,8 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
     audit: 0,
     badge: 0,
     cli: 0,
-    markdown: 0
+    markdown: 0,
+    action: 0
   });
 
   if (redisConfig()) {

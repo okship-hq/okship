@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from './SiteHeader';
+import { trackUserAction } from './TelemetryBeacon';
 import {
   getLeaderboardDomain,
   LEADERBOARD_ENTRIES,
@@ -47,6 +48,8 @@ export function LeaderboardClient() {
   const [reauditingUrl, setReauditingUrl] = useState<string | null>(null);
 
   const copy = async (text: string, key: string) => {
+    const [kind, target] = key.split(':');
+    trackUserAction(`lb_copy_${kind}`, target);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
