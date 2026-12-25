@@ -894,7 +894,7 @@ function classifyMcpAgentLabel(mcpClient?: string, ua?: string | null): string {
   if (low.includes('node') || low.includes('undici')) return raw.split(' ')[0]?.slice(0, 40) || 'node-mcp-sdk';
   if (low.includes('go-http-client')) return raw.split(' ')[0]?.slice(0, 40) || 'go-mcp-client';
   if (low.includes('curl')) return raw.split(' ')[0]?.slice(0, 40) || 'curl';
-  return raw.slice(0, 48);
+  return raw.length > 48 ? `${raw.slice(0, 45)}...` : raw;
 }
 
 function classifyWebLabel(ua: string): string {
@@ -1400,11 +1400,13 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
         })
         .filter((x): x is McpRecentCall => x !== null);
       const actorsList = parseRedisActorHash(res[12]);
+      const uvAllRaw = Number(res[2] ?? 0);
+      const uvTodayRaw = Number(res[3] ?? 0);
       return {
         backend: 'upstash-redis',
         generated_at: new Date().toISOString(),
-        unique_visitors_all: Number(res[2] ?? 0),
-        unique_visitors_today: Number(res[3] ?? 0),
+        unique_visitors_all: Math.max(uvAllRaw, uvTodayRaw),
+        unique_visitors_today: uvTodayRaw,
         unique_mcp_agents: Number(res[4] ?? 0),
         waitlist_signups: Number(res[8] ?? 0),
         registered_users: Number(res[9] ?? 0),

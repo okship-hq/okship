@@ -321,7 +321,7 @@ export function DemoPlaygroundClient() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[#232832] bg-[#111419] px-3 py-1 font-mono-tabular text-xs text-[#10b981]">
-              ● INTERACTIVE PLAYGROUND · okship v0.4.0
+              ● INTERACTIVE PLAYGROUND · okship v0.4.1
             </div>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
               Test the entire 9-module AI SaaS stack live

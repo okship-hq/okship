@@ -129,7 +129,9 @@ export default async function StatsPage() {
               {(stats.totals.audit + LEADERBOARD_ENTRIES.length).toLocaleString()}
             </div>
             <div className="mt-1 font-mono-tabular text-xs text-[#667085]">
-              {LEADERBOARD_ENTRIES.length} public index reports · {stats.totals.audit} live on-demand audits · {stats.totals.badge} badge hits
+              {LEADERBOARD_ENTRIES.length} indexed sites · {stats.totals.audit}{' '}
+              {stats.totals.audit === 1 ? 'live audit' : 'live audits'} · {stats.totals.badge}{' '}
+              {stats.totals.badge === 1 ? 'badge hit' : 'badge hits'}
             </div>
           </div>
         </section>
@@ -153,42 +155,42 @@ export default async function StatsPage() {
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-[#232832] bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#98a1b0]">L1 · 进站浏览 (Browse Only)</div>
+              <div className="font-mono-tabular text-[11px] text-[#98a1b0]">L1 · Browse Only</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_1_browse_only}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                真实人类/Agent 浏览页面或读取 /SKILL.md，尚未点击复制或跑工具
+                Viewed pages or read /SKILL.md without copying a command or running a tool yet
               </div>
             </div>
 
             <div className="rounded-xl border border-[#f59e0b]/35 bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#fcd34d]">L2 · 意向与试用 (Copy / Audit / Demo)</div>
+              <div className="font-mono-tabular text-[11px] text-[#fcd34d]">L2 · Active Trial &amp; Intent</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_2_active_trial}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                复制了 npx/提示词、打开样板站、试玩 /demo，或跑了在线 URL 审计
+                Copied npx/prompt, opened live showcase, interacted with /demo, or ran a live URL audit
               </div>
             </div>
 
             <div className="rounded-xl border border-[#38bdf8]/40 bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#7dd3fc]">L3 · 终端 CLI / 生成代码 (CLI &amp; Codegen)</div>
+              <div className="font-mono-tabular text-[11px] text-[#7dd3fc]">L3 · CLI &amp; Codegen</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_3_scaffold_or_cli}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                终端真实运行 npx okship-hq/cli (init/add/doctor/audit/mcp) 或生成代码
+                Executed npx okship-hq/cli (init/add/doctor/audit/mcp) or generate_launch_files
               </div>
             </div>
 
             <div className="rounded-xl border border-[#10b981]/50 bg-[#0b0d10] p-4">
-              <div className="font-mono-tabular text-[11px] text-[#6ee7b7]">L4 · 深度多步构建 &amp; 部署 (Deep Usage)</div>
+              <div className="font-mono-tabular text-[11px] text-[#6ee7b7]">L4 · Deep Multi-Step &amp; Deploy</div>
               <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
                 {stats.lifecycle.stage_4_deep_multi_step}
               </div>
               <div className="mt-1 text-[11px] text-[#667085]">
-                连续执行 ≥3 步有效动作，或执行 deploy/connect/db/billing/授权留资
+                Completed 3+ active steps, ran deploy/connect/db/billing, or triggered a human gate
               </div>
             </div>
           </div>
@@ -226,7 +228,7 @@ export default async function StatsPage() {
                       <td className="py-2 pr-3 text-[#98a1b0]">{a.source || 'direct'}</td>
                       <td className="py-2 pr-3">{stagePill(a.max_stage, a.actor_type)}</td>
                       <td className="py-2 pr-3 text-[#98a1b0]">
-                        {a.real_actions} active / {a.total_events} hits
+                        {a.real_actions} active / {a.total_events} {a.total_events === 1 ? 'hit' : 'hits'}
                       </td>
                       <td className="py-2 text-[11px] text-[#e4e4e7]">
                         {a.journey.join(' → ')}

@@ -340,7 +340,7 @@ export async function listCreditTransactions(
     const authImport = ctx.hasAuth ? `import { getAuth } from '@/lib/auth';\n` : '';
     const billingImport = ctx.hasBilling ? `import { createCheckoutUrl } from '@/lib/billing';\n` : '';
     const userResolve = ctx.hasAuth
-      ? `  const session = await getAuth().api.getSession({ headers: req.headers });\n  if (!session) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });\n  const userId = session.user.id;\n  const customerEmail = session.user.email;\n`
+      ? `  const session = await getAuth().api.getSession({ headers: req.headers });\n  if (!session) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });\n  const userId = session.user.id;\n  const customerEmail = session.user.email;\n  const gUsers = globalThis as unknown as { __okshipDevUsersByEmail?: Map<string, string> };\n  (gUsers.__okshipDevUsersByEmail ??= new Map()).set(customerEmail.toLowerCase(), userId);\n`
       : `  const userId = 'demo-user';\n  const customerEmail: string | undefined = undefined;\n`;
     const postTopup = ctx.hasBilling
       ? `  try {\n    const result = await createCheckoutUrl({\n      userId,\n      customerEmail,\n      mode: 'payment',\n      successUrl: \`\${req.nextUrl.origin}/dashboard?credits=purchased\`,\n      cancelUrl: \`\${req.nextUrl.origin}/dashboard?credits=cancelled\`\n    });\n    return NextResponse.json(result);\n  } catch (err) {\n    return NextResponse.json({ error: (err as Error).message }, { status: 400 });\n  }`
@@ -558,7 +558,7 @@ export function CreditsCard() {
     });
 
     const authImport = ctx.hasAuth ? `import { getAuth } from '@/lib/auth';\n` : '';
-    const creditsImport = ctx.hasCredits ? `import { deductCredits } from '@/lib/credits';\n` : '';
+    const creditsImport = ctx.hasCredits ? `import { deductCredits, grantCredits } from '@/lib/credits';\n` : '';
     const authGuard = ctx.hasAuth
       ? `  const session = await getAuth().api.getSession({ headers: req.headers });\n  if (!session) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });\n  const userId = session.user.id;\n`
       : `  const userId = 'demo-user';\n`;
@@ -600,7 +600,7 @@ ${creditsGuard}  try {
       }
     });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 502 });
+${ctx.hasCredits ? `    await grantCredits(userId, 1, 'ai.generate.refund').catch(() => {});\n` : ''}    return NextResponse.json({ error: (err as Error).message }, { status: 502 });
   }
 }
 `
@@ -814,9 +814,9 @@ ${authCheck}${dbQueryBlock}  const dev = getDevStore();
           : '';
     const grantBody =
       ctx.hasDb && ctx.hasCredits
-        ? `  if (!isDbConfigured()) {\n    const targetId = (body.userId ?? email).trim();\n    const res = await grantCredits(targetId, amount, reason);\n    return NextResponse.json({ ok: true, persisted: false, email, balance: res.balance });\n  }\n  const found = await getDb().select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1);\n  if (!found[0]) {\n    return NextResponse.json({ error: \`No user found with email \${email}\` }, { status: 404 });\n  }\n  const res = await grantCredits(found[0].id, amount, reason);\n  return NextResponse.json({ ok: true, persisted: true, email, balance: res.balance });`
+        ? `  if (!isDbConfigured()) {\n    const gUsers = globalThis as unknown as { __okshipDevUsersByEmail?: Map<string, string> };\n    const mappedId = gUsers.__okshipDevUsersByEmail?.get(email);\n    const selfId = ${ctx.hasAuth ? `session.user.email.toLowerCase() === email ? session.user.id : undefined` : `undefined`};\n    const targetId = (body.userId ?? mappedId ?? selfId ?? email).trim();\n    const res = await grantCredits(targetId, amount, reason);\n    return NextResponse.json({ ok: true, persisted: false, email, userId: targetId, balance: res.balance });\n  }\n  const found = await getDb().select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1);\n  if (!found[0]) {\n    return NextResponse.json({ error: \`No user found with email \${email}\` }, { status: 404 });\n  }\n  const res = await grantCredits(found[0].id, amount, reason);\n  return NextResponse.json({ ok: true, persisted: true, email, balance: res.balance });`
         : ctx.hasCredits
-          ? `  const res = await grantCredits((body.userId ?? email).trim(), amount, reason);\n  return NextResponse.json({ ok: true, persisted: false, email, balance: res.balance });`
+          ? `  const gUsers = globalThis as unknown as { __okshipDevUsersByEmail?: Map<string, string> };\n  const targetId = (body.userId ?? gUsers.__okshipDevUsersByEmail?.get(email) ?? email).trim();\n  const res = await grantCredits(targetId, amount, reason);\n  return NextResponse.json({ ok: true, persisted: false, email, userId: targetId, balance: res.balance });`
           : `  return NextResponse.json({ error: 'Install credits module (okship add credits --json) to grant credits.' }, { status: 400 });`;
 
     files.push({

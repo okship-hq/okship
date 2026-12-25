@@ -38,7 +38,7 @@ export function LeaderboardClient() {
   const [category, setCategory] = useState<'all' | LeaderboardCategory>('all');
   const [sortBy, setSortBy] = useState<SortKey>('score');
   const [query, setQuery] = useState('');
-  const [expandedUrl, setExpandedUrl] = useState<string | null>('https://shipfa.st');
+  const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Benchmark user's own site
@@ -521,7 +521,7 @@ export function LeaderboardClient() {
                                 <div key={fc.id} className="rounded-xl border border-[#232832] bg-[#111419] p-3.5 text-xs">
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="font-semibold text-white">{fc.title}</span>
-                                    <span className="font-mono-tabular text-[11px] text-[#fca5a5]">-{fc.weight} pts</span>
+                                    <span className="font-mono-tabular text-[11px] text-[#fca5a5]">up to -{fc.weight} pts</span>
                                   </div>
                                   <div className="mt-1 font-mono-tabular text-[11px] text-[#98a1b0]">{fc.evidence}</div>
                                   <div className="mt-1.5 text-[#6ee7b7]">Fix: {fc.fix}</div>

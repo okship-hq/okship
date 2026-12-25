@@ -1048,7 +1048,7 @@ export default function HomePage() {
       <main className="relative">
         <section className="mx-auto max-w-4xl px-6 pb-4 pt-16 text-center sm:pt-24">
           <div className="mb-5 flex justify-center">
-            <span className="${t.pill}">Theme: ${theme} · AI-Discoverable SaaS</span>
+            <span className="${t.pill}">AI-Ready SaaS · Powered by Next.js 16</span>
           </div>
           <h1 className="text-4xl font-semibold tracking-tight ${t.heading} sm:text-6xl">${brand}</h1>
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed ${t.muted} sm:text-lg">
@@ -1103,7 +1103,25 @@ export default function HomePage() {
       envEntries['DATABASE_URL'] = 'postgresql://user:password@host/dbname?sslmode=require';
       files.push({
         rel: 'drizzle.config.ts',
-        content: `import { defineConfig } from 'drizzle-kit';
+        content: `import fs from 'node:fs';
+import path from 'node:path';
+import { defineConfig } from 'drizzle-kit';
+
+function loadEnvFile(fileName: string): void {
+  const full = path.resolve(process.cwd(), fileName);
+  if (!fs.existsSync(full)) return;
+  for (const raw of fs.readFileSync(full, 'utf8').split(/\\r?\\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#') || !line.includes('=')) continue;
+    const eq = line.indexOf('=');
+    const key = line.slice(0, eq).trim();
+    const val = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    if (key && !process.env[key]) process.env[key] = val;
+  }
+}
+
+loadEnvFile('.env.local');
+loadEnvFile('.env');
 
 export default defineConfig({
   schema: './${joinPosix(srcPrefix, 'db/schema.ts')}',
@@ -1301,18 +1319,28 @@ function resolveBaseUrl(): string {
   return 'http://localhost:3000';
 }
 
-function resolveTrustedOrigins(baseURL: string): string[] {
-  const candidates = [
-    baseURL,
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    process.env.VERCEL_URL ? \`https://\${process.env.VERCEL_URL}\` : '',
-    process.env.VERCEL_PROJECT_PRODUCTION_URL ? \`https://\${process.env.VERCEL_PROJECT_PRODUCTION_URL}\` : '',
-    ...(process.env.TRUSTED_ORIGINS ?? '').split(',')
-  ]
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return Array.from(new Set(candidates));
+function resolveTrustedOrigins(baseURL: string): (request?: Request) => string[] {
+  const staticOrigins = Array.from(
+    new Set(
+      [
+        baseURL,
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        process.env.VERCEL_URL ? \`https://\${process.env.VERCEL_URL}\` : '',
+        process.env.VERCEL_PROJECT_PRODUCTION_URL ? \`https://\${process.env.VERCEL_PROJECT_PRODUCTION_URL}\` : '',
+        ...(process.env.TRUSTED_ORIGINS ?? '').split(',')
+      ]
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+  return (request?: Request) => {
+    const reqOrigin = request?.headers.get('origin')?.trim() ?? '';
+    if (/^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/i.test(reqOrigin)) {
+      return [...staticOrigins, reqOrigin];
+    }
+    return staticOrigins;
+  };
 }
 
 export function createAuth() {
@@ -1627,7 +1655,11 @@ export function AccountMenu({ email, name }: { email: string; name?: string | nu
   const onSignOut = async () => {
     setBusy(true);
     try {
-      await fetch('/api/auth/sign-out', { method: 'POST' });
+      await fetch('/api/auth/sign-out', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({})
+      });
     } finally {
       router.push('/');
       router.refresh();
@@ -1856,7 +1888,11 @@ export function SignOutButton() {
   const onSignOut = async () => {
     setBusy(true);
     try {
-      await fetch('/api/auth/sign-out', { method: 'POST' });
+      await fetch('/api/auth/sign-out', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({})
+      });
     } finally {
       router.push('/');
       router.refresh();
@@ -1945,7 +1981,7 @@ export function DashboardBillingBar() {
                 ent.hasAccess ? 'bg-[#10b981]/15 text-[#6ee7b7]' : 'bg-[#232832] text-[#98a1b0]'
               }\`}
             >
-              {ent.hasAccess ? ent.status : 'free'}
+              {ent.hasAccess ? ent.status : 'starter'}
             </span>
           </div>
           {ent.currentPeriodEnd && (
@@ -1993,9 +2029,9 @@ export default async function LoginPage(props: { searchParams?: Promise<{ next?:
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
       <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6">
-        <h1 className="text-xl font-semibold text-white">Sign in to ${brand}</h1>
+        <h1 className="text-xl font-semibold text-white">Welcome to ${brand}</h1>
         <p className="mt-1 mb-6 text-sm text-[#98a1b0]">
-          Use email &amp; password or configure GitHub/Google OAuth in <code className="font-mono text-white">.env.local</code>.
+          Sign in or create an account to open your workspace.
         </p>
         <AuthForm callbackURL={nextPath} />
         <Link href="/" className="mt-6 block text-center text-xs text-[#667085] hover:text-white">
@@ -2021,7 +2057,18 @@ export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) redirect('/login');
+  if (!session) redirect('/login?next=/dashboard');
+
+  const gUsers = globalThis as unknown as { __okshipDevUsersByEmail?: Map<string, string> };
+  (gUsers.__okshipDevUsersByEmail ??= new Map()).set(session.user.email.toLowerCase(), session.user.id);
+
+  const adminList = (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const showDevChecklist =
+    process.env.NODE_ENV !== 'production' ||
+    adminList.includes(session.user.email.toLowerCase());
 
   const checklist = [
     {
@@ -2079,12 +2126,14 @@ export default async function DashboardPage() {
           <div className="mt-1 truncate font-mono text-[11px] text-[#6ee7b7]">{session.user.email}</div>
         </div>
         <div className="rounded-2xl border border-[#232832] bg-[#111419] p-4">
-          <div className="text-[11px] uppercase tracking-wider text-[#667085]">Launch Readiness</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-white">{readyCount} / {checklist.length} ready</div>
+          <div className="text-[11px] uppercase tracking-wider text-[#667085]">Workspace Status</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-white">
+            {showDevChecklist ? \`\${readyCount} / \${checklist.length} configured\` : 'Live & Ready'}
+          </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#232832]">
             <div
               className="h-full rounded-full bg-[#10b981]"
-              style={{ width: \`\${Math.round((readyCount / checklist.length) * 100)}%\` }}
+              style={{ width: showDevChecklist ? \`\${Math.round((readyCount / checklist.length) * 100)}%\` : '100%' }}
             />
           </div>
         </div>
@@ -2107,32 +2156,34 @@ export default async function DashboardPage() {
       <DashboardBillingBar />
       <DashboardWorkspaceExtras />
 
-      <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-5">
-        <h2 className="text-sm font-semibold text-white">Production Readiness Checklist</h2>
-        <p className="mt-1 text-xs text-[#667085]">Shows env var presence only (values are never exposed).</p>
-        <div className="mt-4 space-y-2.5">
-          {checklist.map((item) => (
-            <div key={item.label} className="flex items-center justify-between rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-3">
-              <div>
-                <div className="text-sm font-medium text-white">
-                  <span className={item.ready ? 'mr-2 text-[#10b981]' : 'mr-2 text-[#f59e0b]'}>
-                    {item.ready ? '✓' : '●'}
-                  </span>
-                  {item.label}
+      {showDevChecklist && (
+        <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-5">
+          <h2 className="text-sm font-semibold text-white">Production Readiness Checklist (Admin &amp; Dev)</h2>
+          <p className="mt-1 text-xs text-[#667085]">Shows env var presence only (values are never exposed).</p>
+          <div className="mt-4 space-y-2.5">
+            {checklist.map((item) => (
+              <div key={item.label} className="flex items-center justify-between rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium text-white">
+                    <span className={item.ready ? 'mr-2 text-[#10b981]' : 'mr-2 text-[#f59e0b]'}>
+                      {item.ready ? '✓' : '●'}
+                    </span>
+                    {item.label}
+                  </div>
+                  {!item.ready && <div className="mt-0.5 pl-5 text-xs text-[#667085]">{item.hint}</div>}
                 </div>
-                {!item.ready && <div className="mt-0.5 pl-5 text-xs text-[#667085]">{item.hint}</div>}
+                <span
+                  className={\`rounded-full px-2.5 py-0.5 font-mono text-[11px] \${
+                    item.ready ? 'bg-[#10b981]/15 text-[#6ee7b7]' : 'bg-[#232832] text-[#98a1b0]'
+                  }\`}
+                >
+                  {item.ready ? 'configured' : 'missing'}
+                </span>
               </div>
-              <span
-                className={\`rounded-full px-2.5 py-0.5 font-mono text-[11px] \${
-                  item.ready ? 'bg-[#10b981]/15 text-[#6ee7b7]' : 'bg-[#232832] text-[#98a1b0]'
-                }\`}
-              >
-                {item.ready ? 'configured' : 'missing'}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
     </main>
   );
 }
@@ -3185,7 +3236,7 @@ With **${brand}**, authentication, database persistence, payment webhooks, and A
 
 ## What is next
 
-Open your workspace, configure your production environment variables, and ship to users today.
+Open your workspace to start generating with AI credits, explore plans on the pricing page, or subscribe via RSS for product updates.
 `
       });
       files.push({

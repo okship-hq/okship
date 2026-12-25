@@ -300,7 +300,7 @@ export default async function DomainReportPage(props: {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-white">{fc.title}</span>
                     <span className="rounded bg-[#ef4444]/15 px-2 py-0.5 font-mono-tabular text-[11px] text-[#fca5a5]">
-                      -{fc.weight} pts
+                      up to -{fc.weight} pts
                     </span>
                   </div>
                   <div className="mt-1.5 font-mono-tabular text-[11px] text-[#98a1b0]">

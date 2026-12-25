@@ -1,9 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from './SiteHeader';
 import { trackUserAction } from './TelemetryBeacon';
+
+interface QuickAuditResult {
+  id: string;
+  share_url: string;
+  fix_prompt: string;
+  result: {
+    final_url: string;
+    score: number;
+    grade: string;
+    category_scores: {
+      ai_discovery: { earned: number; possible: number };
+      security: { earned: number; possible: number };
+      seo: { earned: number; possible: number };
+      compliance: { earned: number; possible: number };
+    };
+    checks: Array<{ id: string; title: string; pass: boolean; weight: number; fix: string }>;
+  };
+}
 
 const AGENT_PROMPTS = [
   {
@@ -56,6 +74,41 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
   const [selectedAgent, setSelectedAgent] = useState(AGENT_PROMPTS[0]!);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [simPhase, setSimPhase] = useState<SimPhase>('paused');
+  const [auditUrl, setAuditUrl] = useState('');
+  const [auditing, setAuditing] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditResult, setAuditResult] = useState<QuickAuditResult | null>(null);
+
+  const runQuickAudit = async (rawTarget: string) => {
+    const cleaned = rawTarget.trim();
+    if (!cleaned) return;
+    const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    setAuditing(true);
+    setAuditError(null);
+    trackUserAction('hero_quick_audit', cleaned.replace(/^https?:\/\//, '').split('/')[0]);
+    try {
+      const res = await fetch('/api/v1/audit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: normalized })
+      });
+      const data = (await res.json()) as QuickAuditResult & { error?: string };
+      if (!res.ok) {
+        setAuditError(data.error ?? `Audit failed (HTTP ${res.status})`);
+        return;
+      }
+      setAuditResult(data);
+    } catch (err) {
+      setAuditError((err as Error).message);
+    } finally {
+      setAuditing(false);
+    }
+  };
+
+  const onAuditSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void runQuickAudit(auditUrl);
+  };
 
   const copy = async (text: string, key: string, target?: string) => {
     trackUserAction(`copy_${key}`, target);
@@ -139,8 +192,101 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             ShipFast was built for humans copying boilerplates. <strong className="text-white">okship</strong> is a CLI, MCP server, and approval control plane built for AI coding agents — with zero secrets in chat.
           </p>
 
+          {/* Instant 3-Second Free Site Audit Hook (converts `/` visitors immediately) */}
+          <div className="mt-8 rounded-2xl border border-[#10b981]/40 bg-[#111419] p-4 text-left shadow-2xl shadow-black/40 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-mono-tabular text-xs font-semibold text-[#10b981]">
+                ● INSTANT 3-SECOND CHECK · Free AI Discoverability &amp; Launch Audit (No Sign-Up)
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[11px] text-[#667085]">
+                <span>Try:</span>
+                {['shipfa.st', 'openai.com', 'okship-showcase.vercel.app'].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => {
+                      setAuditUrl(`https://${sample}`);
+                      void runQuickAudit(`https://${sample}`);
+                    }}
+                    className="rounded border border-[#232832] bg-[#0b0d10] px-2 py-0.5 text-[#98a1b0] transition hover:border-[#10b981] hover:text-white"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <form onSubmit={onAuditSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                required
+                value={auditUrl}
+                onChange={(e) => setAuditUrl(e.target.value)}
+                placeholder="https://your-saas.com — test llms.txt, AI bots, security & compliance"
+                className="flex-1 rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 font-mono-tabular text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={auditing}
+                className="shrink-0 rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] transition hover:bg-[#34d399] disabled:opacity-60"
+              >
+                {auditing ? 'Auditing 23 checks…' : 'Check My Site Free'}
+              </button>
+            </form>
+            {auditError && <p className="mt-2 text-xs text-[#fca5a5]">{auditError}</p>}
+            {auditResult && (
+              <div className="mt-4 rounded-xl border border-[#232832] bg-[#0b0d10] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-mono-tabular text-xs text-[#98a1b0]">{auditResult.result.final_url}</div>
+                    <div className="mt-1 flex items-center gap-3 font-mono-tabular text-sm">
+                      <span className="text-xl font-bold text-white">
+                        {auditResult.result.score}/100 (Grade {auditResult.result.grade})
+                      </span>
+                      <span className="text-xs text-[#6ee7b7]">
+                        AI Discovery {auditResult.result.category_scores.ai_discovery.earned}/25
+                      </span>
+                      <span className="text-xs text-[#98a1b0]">
+                        Compliance {auditResult.result.category_scores.compliance.earned}/15
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copy(auditResult.fix_prompt, 'hero-fix', auditResult.result.final_url)}
+                      className="rounded-lg bg-[#10b981] px-3 py-1.5 font-mono-tabular text-xs font-semibold text-[#052e16]"
+                    >
+                      {copiedKey === 'hero-fix' ? 'Copied AI Fix Prompt!' : 'Copy AI Fix Prompt'}
+                    </button>
+                    <Link
+                      href={`/audit/${auditResult.id}`}
+                      className="rounded-lg border border-[#232832] px-3 py-1.5 font-mono-tabular text-xs text-white hover:border-[#10b981]"
+                    >
+                      Full 23-Check Report →
+                    </Link>
+                  </div>
+                </div>
+                {auditResult.result.checks.filter((c) => !c.pass).length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5 font-mono-tabular text-[11px]">
+                    {auditResult.result.checks
+                      .filter((c) => !c.pass)
+                      .slice(0, 4)
+                      .map((fc) => (
+                        <span
+                          key={fc.id}
+                          className="rounded-md border border-[#ef4444]/35 bg-[#ef4444]/10 px-2 py-0.5 text-[#fca5a5]"
+                        >
+                          ✕ {fc.title}
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* One-line Prompt CTA */}
-          <div className="mt-8 overflow-hidden rounded-2xl border border-[#232832] bg-[#111419] text-left shadow-2xl shadow-black/40">
+          <div className="mt-5 overflow-hidden rounded-2xl border border-[#232832] bg-[#111419] text-left shadow-xl shadow-black/30">
             <div className="flex items-center justify-between border-b border-[#232832] px-3 py-2">
               <div className="flex flex-wrap gap-1">
                 {AGENT_PROMPTS.map((ap) => (
@@ -171,7 +317,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             </p>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs font-mono-tabular text-[#98a1b0]">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 text-xs font-mono-tabular text-[#98a1b0]">
             <button
               type="button"
               onClick={() => copy('npx okship-hq/cli init my-saas --stack ai-saas --json', 'install')}
@@ -186,6 +332,8 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             >
               $ brew install okship-hq/tap/okship {copiedKey === 'brew' ? '✓' : ''}
             </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 text-xs font-mono-tabular">
             <a
               href="https://okship-showcase.vercel.app"
               target="_blank"
@@ -196,22 +344,16 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               Open Live Generated App (100/100) ↗
             </a>
             <Link
-              href="/demo"
-              className="rounded-lg border border-[#10b981]/40 bg-[#10b981]/10 px-3 py-2 text-[#6ee7b7] transition hover:border-[#10b981]"
-            >
-              Interactive Playground →
-            </Link>
-            <Link
               href="/leaderboard"
               className="rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-2 text-[#fcd34d] transition hover:border-[#f59e0b]"
             >
               67-Site AI Leaderboard →
             </Link>
             <Link
-              href="/audit"
-              className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 text-white transition hover:border-[#10b981]/60"
+              href="/demo"
+              className="rounded-lg border border-[#10b981]/40 bg-[#10b981]/10 px-3 py-2 text-[#6ee7b7] transition hover:border-[#10b981]"
             >
-              Try Free Audit →
+              Interactive Playground →
             </Link>
           </div>
         </section>
