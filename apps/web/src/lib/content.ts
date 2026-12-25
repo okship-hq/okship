@@ -105,7 +105,7 @@ okship plan --json
 
 ## MCP
 - Local stdio: \`okship mcp\` (after running \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`)
-- Remote read-only (no install): \`https://okship.vyrakit.com/mcp\`
+- Remote read-only (no install): \`https://okship.vyrakit.com/mcp\` (\`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
 - Official MCP Registry: \`io.github.okship-hq/okship\`
 `;
 
@@ -119,7 +119,7 @@ export const LLMS_TXT = `# okship
 - [Protocol Spec](https://okship.vyrakit.com/docs/protocol.md): Envelope schema, exit codes, and human gates
 
 ## Machine Endpoints
-- [Remote Read-Only MCP](https://okship.vyrakit.com/mcp): Streamable HTTP (\`audit_url\`, \`search_docs\`, \`get_spec\`)
+- [Remote Read-Only MCP](https://okship.vyrakit.com/mcp): Streamable HTTP (\`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
 - [A2A Agent Card](https://okship.vyrakit.com/.well-known/agent-card.json): Capabilities and skill manifest
 - [MCP Discovery Metadata](https://okship.vyrakit.com/.well-known/mcp.json): Registry identifier \`io.github.okship-hq/okship\`
 - [OpenAPI 3.1](https://okship.vyrakit.com/openapi.json): Cloud API specification
@@ -150,7 +150,7 @@ Ship my app; only stop and give me the approval URL verbatim when human authoriz
 ## Install
 \`\`\`bash
 curl -fsSL https://okship.vyrakit.com/install.sh | sh
-# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz
+# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.3.0/okship-0.3.0.tgz
 \`\`\`
 
 ## Step-by-step
@@ -182,7 +182,7 @@ Every CLI command (\`--json\`), MCP tool (\`structuredContent\`), and HTTP endpo
   "next": [{ "cmd": "okship audit --json", "why": "Verify launch readiness", "auto": true }],
   "warnings": [],
   "error": null,
-  "meta": { "duration_ms": 120, "cli_version": "0.2.0", "dry_run": false }
+  "meta": { "duration_ms": 120, "cli_version": "0.3.0", "dry_run": false }
 }
 \`\`\`
 
@@ -228,7 +228,9 @@ First install: \`curl -fsSL https://okship.vyrakit.com/install.sh | sh\`
 Endpoint: \`https://okship.vyrakit.com/mcp\` (Streamable HTTP)
 
 Available tools:
-- \`audit_url\` — deterministic 100-point audit on any public HTTPS URL
+- \`audit_url\` — deterministic 100-point audit on any public HTTPS URL (returns ready-to-paste AI \`fix_prompt\`)
+- \`compare_urls\` — benchmark two URLs side-by-side with category deltas and exact gaps
+- \`generate_launch_files\` — return 7 drop-in files (\`llms.txt\`, \`robots.txt\`, \`proxy.ts\`, security headers, legal pages)
 - \`search_docs\` — search commands, docs, and error codes
 - \`get_spec\` — retrieve the v1 protocol specification
 `

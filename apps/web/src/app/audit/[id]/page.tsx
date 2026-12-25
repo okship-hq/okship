@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { buildAuditFixPrompt } from '@okship/core';
 import { SiteHeader } from '@/components/SiteHeader';
+import { AuditReportActions } from '@/components/AuditReportActions';
 import { getAuditById } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -9,6 +11,8 @@ export default async function AuditReportPage(props: { params: Promise<{ id: str
   const { id } = await props.params;
   const rec = await getAuditById(id);
   if (!rec) notFound();
+  const fixPrompt = buildAuditFixPrompt(rec.result);
+  const shareUrl = `https://okship.vyrakit.com/audit/${rec.id}`;
 
   return (
     <div className="min-h-screen bg-[#0b0d10]">
@@ -33,6 +37,7 @@ export default async function AuditReportPage(props: { params: Promise<{ id: str
               height={22}
             />
           </div>
+          <AuditReportActions id={rec.id} shareUrl={shareUrl} fixPrompt={fixPrompt} />
           <div className="mt-4 rounded-xl border border-[#232832] bg-[#0b0d10] p-3">
             <div className="font-mono-tabular text-[11px] uppercase text-[#667085]">README Badge (Markdown)</div>
             <code className="mt-1 block overflow-x-auto whitespace-nowrap font-mono-tabular text-xs text-[#10b981]">

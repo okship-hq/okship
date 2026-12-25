@@ -10,6 +10,7 @@ import {
   type Envelope
 } from '@okship/protocol';
 import {
+  buildAuditFixPrompt,
   cmdAdd,
   cmdAudit,
   cmdConnect,
@@ -21,6 +22,7 @@ import {
   cmdPlan,
   cmdStatus,
   cmdWait,
+  generateLaunchFiles,
   readLatestAudit,
   readState,
   runAudit,
@@ -439,7 +441,8 @@ export function createRemoteMcpServer(opts?: {
     'audit_url',
     {
       title: 'Audit a public URL for launch & AI readiness',
-      description: 'Run okship deterministic zero-LLM launch audit on any public HTTPS URL (no install or login required).',
+      description:
+        'Run okship deterministic zero-LLM 100-point launch & AI-readiness audit on any public HTTPS URL (no install or login required). Returns score, failing checks, and a ready-to-use AI fix prompt.',
       inputSchema: { url: z.string().url() },
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
     },
@@ -449,12 +452,20 @@ export function createRemoteMcpServer(opts?: {
           allowPrivateNetwork: opts?.allowPrivateNetwork,
           fetchImpl: opts?.fetchImpl
         });
-        const text = `${result.summary}\nInstall okship to auto-scaffold and deploy audit-ready apps: npx okship init <slug> --json (https://okship.vyrakit.com/SKILL.md)`;
+        const fixPrompt = buildAuditFixPrompt(result);
+        const failing = result.checks.filter((c) => !c.pass);
+        const text =
+          `${result.summary}\n\n` +
+          (failing.length > 0
+            ? `Failing checks (${failing.length}):\n${failing.map((c) => `- ${c.title}: ${c.fix}`).join('\n')}\n\n`
+            : '') +
+          `Tip: Call generate_launch_files to get drop-in llms.txt, robots.txt, Markdown proxy, security headers, and legal pages — or install CLI via: curl -fsSL https://okship.vyrakit.com/install.sh | sh`;
         return {
           content: [{ type: 'text' as const, text }],
           structuredContent: {
             ...result,
-            next_hint: 'npx okship init <slug> --json'
+            fix_prompt: fixPrompt,
+            next_hint: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh'
           } as unknown as Record<string, unknown>
         };
       } catch (err) {
@@ -464,6 +475,95 @@ export function createRemoteMcpServer(opts?: {
           isError: true
         };
       }
+    }
+  );
+
+  server.registerTool(
+    'compare_urls',
+    {
+      title: 'Compare launch & AI readiness of two public URLs',
+      description:
+        'Run okship 100-point launch & AI-discoverability audits on two public URLs side-by-side and return category deltas plus exact gaps where url_a trails url_b.',
+      inputSchema: {
+        url_a: z.string().url().describe('Primary site URL to benchmark'),
+        url_b: z.string().url().describe('Competitor or reference site URL')
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async ({ url_a, url_b }) => {
+      try {
+        const [a, b] = await Promise.all([
+          runAudit(url_a, { allowPrivateNetwork: opts?.allowPrivateNetwork, fetchImpl: opts?.fetchImpl }),
+          runAudit(url_b, { allowPrivateNetwork: opts?.allowPrivateNetwork, fetchImpl: opts?.fetchImpl })
+        ]);
+        const delta = a.score - b.score;
+        const bById = new Map(b.checks.map((c) => [c.id, c]));
+        const gaps = a.checks
+          .filter((c) => !c.pass && Boolean(bById.get(c.id)?.pass))
+          .map((c) => ({ id: c.id, title: c.title, category: c.category, weight: c.weight, fix: c.fix }));
+        const advantages = a.checks
+          .filter((c) => c.pass && bById.get(c.id)?.pass === false)
+          .map((c) => ({ id: c.id, title: c.title, category: c.category, weight: c.weight }));
+
+        const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+        const summary = `${a.final_url} (${a.score}/100 ${a.grade}) vs ${b.final_url} (${b.score}/100 ${b.grade}) — delta ${sign} pts; ${gaps.length} gap(s) where A trails B, ${advantages.length} advantage(s).`;
+        return {
+          content: [{ type: 'text' as const, text: summary }],
+          structuredContent: {
+            summary,
+            delta,
+            a: { url: a.final_url, score: a.score, grade: a.grade, category_scores: a.category_scores },
+            b: { url: b.final_url, score: b.score, grade: b.grade, category_scores: b.category_scores },
+            gaps_where_a_trails_b: gaps,
+            advantages_of_a: advantages
+          }
+        };
+      } catch (err) {
+        const code = err instanceof SsrfBlockedError ? 'E_AUDIT_SSRF_BLOCKED' : 'E_AUDIT_FETCH_FAILED';
+        return {
+          content: [{ type: 'text' as const, text: `${code}: ${(err as Error).message}` }],
+          isError: true
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'generate_launch_files',
+    {
+      title: 'Generate drop-in launch & AI-discoverability files',
+      description:
+        'Generate ready-to-write public/llms.txt, public/robots.txt (AI search crawlers), Next.js Accept: text/markdown proxy.ts, security headers, and /privacy, /terms, /refund stubs without installing any CLI.',
+      inputSchema: {
+        brand: z.string().min(1).describe('Human-readable brand or product name'),
+        domain: z.string().min(1).describe('Production domain (e.g. myapp.com)'),
+        description: z.string().optional().describe('One-line product summary for llms.txt'),
+        contact_email: z.string().email().optional().describe('Support email for legal pages and llms.txt')
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true }
+    },
+    async ({ brand, domain, description, contact_email }) => {
+      const files = generateLaunchFiles({
+        brand,
+        domain,
+        description,
+        contactEmail: contact_email
+      });
+      const paths = Object.keys(files);
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: `Generated ${paths.length} drop-in launch files for ${brand} (${domain}): ${paths.join(', ')}. Write each key in structuredContent.files to your repository root.`
+          }
+        ],
+        structuredContent: {
+          brand,
+          domain,
+          file_count: paths.length,
+          files
+        }
+      };
     }
   );
 

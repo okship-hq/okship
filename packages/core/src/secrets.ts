@@ -7,6 +7,8 @@ export type SecretKey =
   | 'github'
   | 'vercel'
   | 'cloudflare'
+  | 'stripe'
+  | 'neon'
   | 'okship_cloud'
   | 'okship_cloud_url';
 
@@ -14,6 +16,8 @@ const ENV_MAP: Record<SecretKey, string> = {
   github: 'OKSHIP_TOKEN_GITHUB',
   vercel: 'OKSHIP_TOKEN_VERCEL',
   cloudflare: 'OKSHIP_TOKEN_CLOUDFLARE',
+  stripe: 'OKSHIP_TOKEN_STRIPE',
+  neon: 'OKSHIP_TOKEN_NEON',
   okship_cloud: 'OKSHIP_CLOUD_TOKEN',
   okship_cloud_url: 'OKSHIP_CLOUD_URL'
 };

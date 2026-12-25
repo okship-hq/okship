@@ -30,6 +30,8 @@ import {
   ProviderError,
   createCloudflareAdapter,
   createGitHubAdapter,
+  createNeonAdapter,
+  createStripeAdapter,
   createVercelAdapter,
   safeGitCommitAndPush,
   submitIndexNow
@@ -48,6 +50,7 @@ import {
   AVAILABLE_MODULES,
   applyAuditAutofix,
   installModule,
+  upsertEnvLocal,
   type ModuleName
 } from './modules.js';
 import { copyTemplateInterpolated, resolveSkillDir, resolveTemplateDir } from './templates.js';
@@ -435,6 +438,16 @@ export async function cmdDoctor(
       id: 'cred.cloudflare',
       pass: store.has('cloudflare'),
       detail: store.has('cloudflare') ? 'present (value hidden)' : 'not connected (optional)'
+    },
+    {
+      id: 'cred.stripe',
+      pass: store.has('stripe'),
+      detail: store.has('stripe') ? 'present (value hidden)' : 'not connected (optional)'
+    },
+    {
+      id: 'cred.neon',
+      pass: store.has('neon'),
+      detail: store.has('neon') ? 'present (value hidden)' : 'not connected (optional)'
     }
   ];
 
@@ -480,6 +493,8 @@ export async function cmdDoctor(
         vercel: store.has('vercel'),
         github: store.has('github'),
         cloudflare: store.has('cloudflare'),
+        stripe: store.has('stripe'),
+        neon: store.has('neon'),
         okship_cloud: store.has('okship_cloud')
       },
       checks
@@ -584,7 +599,7 @@ export async function cmdConnect(
   const baseOpts = { command: 'connect', runId, startedAt, dryRun: ctx.dryRun };
   const provider = args.provider.toLowerCase();
 
-  if (!['github', 'vercel', 'cloudflare'].includes(provider)) {
+  if (!['github', 'vercel', 'cloudflare', 'stripe', 'neon'].includes(provider)) {
     return failedEnvelope(
       'E_INPUT_UNKNOWN_PROVIDER',
       `Unsupported provider "${args.provider}".`,
@@ -669,7 +684,7 @@ function loadEnvFile(filePath: string): Record<string, string> {
 
 export async function cmdAdd(
   ctx: EngineContext,
-  args: { module: string; provider?: string; force?: boolean }
+  args: { module: string; provider?: string; force?: boolean; theme?: string }
 ): Promise<CommandOutcome> {
   const startedAt = Date.now();
   const runId = makeRunId();
@@ -703,7 +718,8 @@ export async function cmdAdd(
     const res = installModule(ctx.cwd, mod, {
       provider: args.provider,
       dryRun: ctx.dryRun,
-      force: args.force
+      force: args.force,
+      theme: args.theme
     });
     return okEnvelope(
       res as unknown as Record<string, unknown>,
@@ -1370,6 +1386,18 @@ export async function cmdResume(ctx: EngineContext): Promise<CommandOutcome> {
       });
     case 'domain add':
       return cmdDomainAdd(ctx, { domain: String(pending.args.domain ?? '') });
+    case 'billing.setup':
+      return cmdBillingSetup(ctx, {
+        name: typeof pending.args.name === 'string' ? pending.args.name : undefined,
+        priceUsd: typeof pending.args.priceUsd === 'number' ? pending.args.priceUsd : undefined,
+        interval: pending.args.interval as 'month' | 'year' | 'one_time' | undefined,
+        domain: typeof pending.args.domain === 'string' ? pending.args.domain : undefined
+      });
+    case 'db.setup':
+      return cmdDbSetup(ctx, {
+        name: typeof pending.args.name === 'string' ? pending.args.name : undefined,
+        region: typeof pending.args.region === 'string' ? pending.args.region : undefined
+      });
     case 'doctor':
       state.pending_resume = null;
       writeState(ctx.cwd, state);
@@ -1467,6 +1495,393 @@ export async function cmdBilling(ctx: EngineContext): Promise<CommandOutcome> {
     },
     { command: 'billing', runId, startedAt, dryRun: ctx.dryRun }
   );
+}
+
+export async function cmdBillingSetup(
+  ctx: EngineContext,
+  args?: { name?: string; priceUsd?: number; interval?: 'month' | 'year' | 'one_time'; domain?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'billing setup', runId, startedAt, dryRun: ctx.dryRun };
+  const store = ctx.secretStore ?? createSecretStore();
+  const state = readState(ctx.cwd);
+  const name = args?.name ?? `${state?.brand ?? state?.project ?? 'SaaS'} Pro`;
+  const priceUsd = args?.priceUsd ?? 19;
+  const interval: 'month' | 'year' | 'one_time' = args?.interval ?? 'month';
+  const rawDomain = args?.domain ?? state?.resources.domain ?? 'example.com';
+  const domain = rawDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  const webhookUrl = `https://${domain}/api/webhooks/billing`;
+  const webhookEvents = [
+    'checkout.session.completed',
+    'customer.subscription.created',
+    'customer.subscription.updated',
+    'customer.subscription.deleted',
+    'invoice.paid'
+  ];
+
+  if (!Number.isFinite(priceUsd) || priceUsd <= 0) {
+    return failedEnvelope('E_INPUT_INVALID_SLUG', 'price-usd must be a positive number.', {
+      ...baseOpts,
+      fix: 'Pass a valid amount such as --price-usd 19.'
+    });
+  }
+
+  if (ctx.dryRun) {
+    return okEnvelope(
+      {
+        provider: 'stripe',
+        planned_product: name,
+        planned_price_usd: priceUsd,
+        planned_interval: interval,
+        planned_webhook_url: webhookUrl,
+        planned_events: webhookEvents,
+        planned_env_keys: ['STRIPE_SECRET_KEY', 'STRIPE_PRICE_ID', 'STRIPE_WEBHOOK_SECRET']
+      },
+      baseOpts
+    );
+  }
+
+  const stripeKey = store.get('stripe');
+  if (!stripeKey) {
+    const gate = await createGate(ctx, {
+      cwd: ctx.cwd,
+      type: 'auth',
+      provider: 'stripe',
+      title: 'Connect your Stripe account',
+      reason: 'okship needs a restricted Stripe secret key (products, prices, webhook_endpoints write) to auto-configure billing. Stored in your OS keychain — never in AI chat.',
+      risk: 'medium',
+      secretKey: 'stripe',
+      action: 'connect.stripe'
+    });
+    if (state) {
+      const nextState = upsertGateRef(state, {
+        id: gate.id,
+        type: gate.type,
+        provider: gate.provider,
+        status: 'pending',
+        action: 'connect.stripe',
+        url: gate.url,
+        cloud_url: gate.cloud_url,
+        expires_at: gate.expires_at,
+        updated_at: new Date().toISOString()
+      });
+      nextState.pending_resume = {
+        command: 'billing.setup',
+        args: { name, priceUsd, interval, domain }
+      };
+      nextState.last_run_id = runId;
+      writeState(ctx.cwd, nextState);
+    }
+    emit(ctx, runId, 'gate.opened', { step: 'connect.stripe', data: { gate_id: gate.id, url: gate.url } });
+    return needsHumanEnvelope(gate, baseOpts, { provider: 'stripe', backend: store.backend() });
+  }
+
+  try {
+    const stripe = createStripeAdapter(stripeKey, ctx.fetchImpl ?? fetch);
+    const { product_id, price_id } = await stripe.createProductAndPrice({
+      name,
+      amountUsd: priceUsd,
+      interval
+    });
+    const wh = await stripe.ensureWebhookEndpoint({
+      url: webhookUrl,
+      events: webhookEvents
+    });
+    const envUpdates: Record<string, string> = {
+      STRIPE_SECRET_KEY: stripeKey,
+      STRIPE_PRICE_ID: price_id
+    };
+    if (wh.secret) {
+      envUpdates.STRIPE_WEBHOOK_SECRET = wh.secret;
+    }
+    const envKeysWritten = upsertEnvLocal(ctx.cwd, envUpdates, { overwrite: true });
+    if (state) {
+      state.steps['billing.setup'] = 'done';
+      state.pending_resume = null;
+      state.last_run_id = runId;
+      writeState(ctx.cwd, state);
+    }
+    const warnings: string[] = [];
+    if (!wh.created) {
+      warnings.push(`Stripe webhook endpoint for ${webhookUrl} already exists; existing STRIPE_WEBHOOK_SECRET was left unchanged.`);
+    }
+    return okEnvelope(
+      {
+        provider: 'stripe',
+        product_id,
+        price_id,
+        webhook_endpoint_id: wh.id,
+        webhook_url: wh.url,
+        webhook_created: wh.created,
+        env_keys_written: envKeysWritten
+      },
+      {
+        ...baseOpts,
+        warnings,
+        next: [
+          {
+            cmd: 'okship billing simulate --json',
+            why: 'Verify your local /api/webhooks/billing route verifies HMAC and parses events.',
+            auto: false
+          }
+        ]
+      }
+    );
+  } catch (err) {
+    const status = err instanceof ProviderError ? err.status : 0;
+    return failedEnvelope(
+      status === 429 || status >= 500 ? 'E_PROVIDER_UNAVAILABLE' : 'E_PROVIDER_REJECTED',
+      (err as Error).message,
+      { ...baseOpts, provider_message: (err as Error).message }
+    );
+  }
+}
+
+export async function cmdBillingSimulate(
+  ctx: EngineContext,
+  args?: { event?: string; url?: string; email?: string; userId?: string; provider?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'billing simulate', runId, startedAt, dryRun: ctx.dryRun };
+  const provider = (args?.provider ?? 'stripe').toLowerCase();
+  const eventType = args?.event ?? 'checkout.session.completed';
+  const url = args?.url ?? 'http://127.0.0.1:3000/api/webhooks/billing';
+  const email = args?.email ?? 'founder@example.com';
+
+  if (!['stripe', 'paddle', 'creem'].includes(provider)) {
+    return failedEnvelope('E_INPUT_INVALID_SLUG', `Unsupported billing provider "${provider}".`, {
+      ...baseOpts,
+      fix: 'Use stripe, paddle, or creem.'
+    });
+  }
+  if (!isValidHttpUrl(url)) {
+    return failedEnvelope('E_INPUT_INVALID_URL', `Invalid webhook URL "${url}".`, baseOpts);
+  }
+
+  const secretKeyName =
+    provider === 'stripe'
+      ? 'STRIPE_WEBHOOK_SECRET'
+      : provider === 'paddle'
+        ? 'PADDLE_WEBHOOK_SECRET'
+        : 'CREEM_WEBHOOK_SECRET';
+  const envLocal = loadEnvFile(path.join(ctx.cwd, '.env.local'));
+  const secret = envLocal[secretKeyName] ?? process.env[secretKeyName];
+  if (!secret) {
+    return failedEnvelope(
+      'E_PRECONDITION_FAILED',
+      `${secretKeyName} is not set in .env.local or process environment.`,
+      {
+        ...baseOpts,
+        fix: `Add ${secretKeyName} to .env.local (or run okship billing setup --json for Stripe).`
+      }
+    );
+  }
+
+  const suffix = crypto.randomBytes(6).toString('hex');
+  const eventId = `evt_sim_${suffix}`;
+  const subId = `sub_sim_${suffix}`;
+  const custId = `cus_sim_${suffix}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  let payloadObj: Record<string, unknown>;
+  if (provider === 'stripe') {
+    if (eventType === 'customer.subscription.deleted') {
+      payloadObj = {
+        id: eventId,
+        type: 'customer.subscription.deleted',
+        data: { object: { id: subId, customer: custId, status: 'canceled', metadata: args?.userId ? { userId: args.userId } : {} } }
+      };
+    } else if (eventType === 'invoice.paid') {
+      payloadObj = {
+        id: eventId,
+        type: 'invoice.paid',
+        data: { object: { id: `in_sim_${suffix}`, customer: custId, customer_email: email, subscription: subId, amount_paid: 1900, currency: 'usd' } }
+      };
+    } else {
+      payloadObj = {
+        id: eventId,
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: `cs_sim_${suffix}`,
+            subscription: subId,
+            customer: custId,
+            customer_email: email,
+            client_reference_id: args?.userId,
+            amount_total: 1900,
+            currency: 'usd',
+            metadata: args?.userId ? { userId: args.userId } : {}
+          }
+        }
+      };
+    }
+  } else if (provider === 'paddle') {
+    payloadObj = {
+      event_id: eventId,
+      event_type: eventType === 'customer.subscription.deleted' ? 'subscription.canceled' : 'subscription.activated',
+      data: {
+        id: subId,
+        customer_id: custId,
+        status: eventType === 'customer.subscription.deleted' ? 'canceled' : 'active',
+        custom_data: args?.userId ? { userId: args.userId } : {}
+      }
+    };
+  } else {
+    payloadObj = {
+      id: eventId,
+      eventType: eventType === 'customer.subscription.deleted' ? 'subscription.canceled' : 'checkout.completed',
+      object: {
+        id: subId,
+        subscription: subId,
+        customer: { id: custId, email },
+        metadata: args?.userId ? { userId: args.userId } : {}
+      }
+    };
+  }
+
+  const rawBody = JSON.stringify(payloadObj);
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (provider === 'stripe') {
+    const sig = crypto.createHmac('sha256', secret).update(`${nowSec}.${rawBody}`).digest('hex');
+    headers['stripe-signature'] = `t=${nowSec},v1=${sig}`;
+  } else if (provider === 'paddle') {
+    const sig = crypto.createHmac('sha256', secret).update(`${nowSec}:${rawBody}`).digest('hex');
+    headers['paddle-signature'] = `ts=${nowSec};h1=${sig}`;
+  } else {
+    const sig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    headers['creem-signature'] = sig;
+  }
+
+  if (ctx.dryRun) {
+    return okEnvelope({ url, provider, event_type: eventType, signed: true, dry_run: true }, baseOpts);
+  }
+
+  try {
+    const fetchImpl = ctx.fetchImpl ?? fetch;
+    const res = await fetchImpl(url, { method: 'POST', headers, body: rawBody });
+    const text = await res.text();
+    let parsedResp: unknown = text;
+    try {
+      parsedResp = text ? JSON.parse(text) : null;
+    } catch {
+      parsedResp = text.slice(0, 500);
+    }
+    return okEnvelope(
+      {
+        url,
+        provider,
+        event_type: eventType,
+        http_status: res.status,
+        ok: res.ok,
+        response: parsedResp
+      },
+      baseOpts
+    );
+  } catch (err) {
+    return failedEnvelope('E_PROVIDER_UNAVAILABLE', `Failed to POST simulated webhook to ${url}: ${(err as Error).message}`, baseOpts);
+  }
+}
+
+export async function cmdDbSetup(
+  ctx: EngineContext,
+  args?: { name?: string; region?: string }
+): Promise<CommandOutcome> {
+  const startedAt = Date.now();
+  const runId = makeRunId();
+  const baseOpts = { command: 'db setup', runId, startedAt, dryRun: ctx.dryRun };
+  const store = ctx.secretStore ?? createSecretStore();
+  const state = readState(ctx.cwd);
+  const name = args?.name ?? state?.project ?? path.basename(ctx.cwd);
+
+  if (ctx.dryRun) {
+    return okEnvelope(
+      {
+        provider: 'neon',
+        planned_project_name: name,
+        planned_region: args?.region ?? 'default',
+        planned_env_keys: ['DATABASE_URL']
+      },
+      baseOpts
+    );
+  }
+
+  const neonKey = store.get('neon');
+  if (!neonKey) {
+    const gate = await createGate(ctx, {
+      cwd: ctx.cwd,
+      type: 'auth',
+      provider: 'neon',
+      title: 'Connect your Neon Postgres account',
+      reason: 'okship needs a Neon API key to provision a database project and write DATABASE_URL into .env.local. Stored in your OS keychain — never in AI chat.',
+      risk: 'medium',
+      secretKey: 'neon',
+      action: 'connect.neon'
+    });
+    if (state) {
+      const nextState = upsertGateRef(state, {
+        id: gate.id,
+        type: gate.type,
+        provider: gate.provider,
+        status: 'pending',
+        action: 'connect.neon',
+        url: gate.url,
+        cloud_url: gate.cloud_url,
+        expires_at: gate.expires_at,
+        updated_at: new Date().toISOString()
+      });
+      nextState.pending_resume = {
+        command: 'db.setup',
+        args: { name, region: args?.region }
+      };
+      nextState.last_run_id = runId;
+      writeState(ctx.cwd, nextState);
+    }
+    emit(ctx, runId, 'gate.opened', { step: 'connect.neon', data: { gate_id: gate.id, url: gate.url } });
+    return needsHumanEnvelope(gate, baseOpts, { provider: 'neon', backend: store.backend() });
+  }
+
+  try {
+    const neon = createNeonAdapter(neonKey, ctx.fetchImpl ?? fetch);
+    const created = await neon.createProject({ name, regionId: args?.region });
+    const envKeysWritten = upsertEnvLocal(
+      ctx.cwd,
+      { DATABASE_URL: created.database_url },
+      { overwrite: true }
+    );
+    if (state) {
+      state.steps['db.setup'] = 'done';
+      state.pending_resume = null;
+      state.last_run_id = runId;
+      writeState(ctx.cwd, state);
+    }
+    return okEnvelope(
+      {
+        provider: 'neon',
+        project_id: created.project_id,
+        name: created.name,
+        env_keys_written: envKeysWritten
+      },
+      {
+        ...baseOpts,
+        next: [
+          {
+            cmd: 'npx drizzle-kit push',
+            why: 'Push Better Auth & billing Drizzle schema to Neon.',
+            auto: false
+          }
+        ]
+      }
+    );
+  } catch (err) {
+    const status = err instanceof ProviderError ? err.status : 0;
+    return failedEnvelope(
+      status === 429 || status >= 500 ? 'E_PROVIDER_UNAVAILABLE' : 'E_PROVIDER_REJECTED',
+      (err as Error).message,
+      { ...baseOpts, provider_message: (err as Error).message }
+    );
+  }
 }
 
 export async function cmdLogin(

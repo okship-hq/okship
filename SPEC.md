@@ -55,7 +55,7 @@ JSON Schemas are published at `https://okship.vyrakit.com/schema/v1/<name>.json`
 | `okship add` | no | input | Add modular SaaS capabilities (ui, db, auth, billing, email, blog) idempotently to the current project. Free during beta. |
 | `okship doctor` | no | — | Check Node/git versions, workspace hygiene, credential presence (never values), provider reachability, and live health. |
 | `okship plan` | no | — | Preview every step, external resource mutation, required human gates, and estimated cost ($0 in beta). |
-| `okship connect` | no | auth | Connect github, vercel, or cloudflare via localhost ephemeral gate form (or GitHub Device Flow). Stores secrets in OS keychain. |
+| `okship connect` | no | auth | Connect github, vercel, cloudflare, stripe, or neon via localhost ephemeral gate form. Stores secrets in OS keychain. |
 | `okship deploy` | yes | auth, confirm | Idempotently create/reuse GitHub repo and Vercel project, sync env vars, deploy, and verify HTTPS + /api/health. |
 | `okship domain add` | yes | auth, confirm, input | Attach a custom domain to Vercel and auto-configure DNS when possible, otherwise return exact A/CNAME instructions. |
 | `okship audit` | no | — | Run deterministic zero-LLM checks across security, SEO, AI discoverability, social cards, compliance, and performance. |
@@ -67,6 +67,9 @@ JSON Schemas are published at `https://okship.vyrakit.com/schema/v1/<name>.json`
 | `okship schema` | no | — | Self-describe commands, JSON Schemas, exit codes, and error registry. |
 | `okship explain` | no | — | Explain an error code or exit code with concrete fix instructions. |
 | `okship login` | yes | auth | Optional RFC 8628 device sign-in to okship.vyrakit.com for phone approvals and receipt logs. |
+| `okship db setup` | yes | auth | Provision a Neon Postgres project via API and write DATABASE_URL into .env.local without printing the connection string. |
+| `okship billing setup` | yes | auth | Create a Stripe Product + Price + Webhook endpoint via API and write STRIPE_* keys into .env.local without leaking secrets. |
+| `okship billing simulate` | no | — | Sign and POST a realistic HMAC-SHA256 webhook event (Stripe, Paddle, or Creem) to test your local or staging webhook route. |
 | `okship billing` | no | — | Return current plan, features, and limits (always free during beta). |
 | `okship mcp` | no | — | Run okship as a stdio Model Context Protocol (MCP) server. |
 

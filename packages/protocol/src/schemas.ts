@@ -253,7 +253,11 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     mutates_remote: false,
     possible_gates: ['input'],
     args: [{ name: 'module', description: 'Module name: ui | db | auth | billing | email | blog.', required: true }],
-    flags: [{ flag: '--provider <name>', description: 'For billing: stripe | paddle | creem (default: stripe).' }]
+    flags: [
+      { flag: '--provider <name>', description: 'For billing: stripe | paddle | creem (default: stripe).' },
+      { flag: '--theme <name>', description: 'For ui: obsidian | alabaster (default: obsidian).' },
+      { flag: '--force', description: 'Overwrite conflicting user files instead of creating .okship sidecar files.' }
+    ]
   },
   {
     name: 'doctor',
@@ -273,10 +277,10 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   },
   {
     name: 'connect',
-    summary: 'Connect github, vercel, or cloudflare via localhost ephemeral gate form (or GitHub Device Flow). Stores secrets in OS keychain.',
+    summary: 'Connect github, vercel, cloudflare, stripe, or neon via localhost ephemeral gate form. Stores secrets in OS keychain.',
     mutates_remote: false,
     possible_gates: ['auth'],
-    args: [{ name: 'provider', description: 'Provider name: github | vercel | cloudflare.', required: true }],
+    args: [{ name: 'provider', description: 'Provider name: github | vercel | cloudflare | stripe | neon.', required: true }],
     flags: [{ flag: '--no-open', description: 'Do not automatically open the user browser.' }]
   },
   {
@@ -372,6 +376,44 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     possible_gates: ['auth'],
     args: [],
     flags: [{ flag: '--cloud-url <url>', description: 'Override okship cloud base URL (default: https://okship.vyrakit.com).' }]
+  },
+  {
+    name: 'db setup',
+    summary: 'Provision a Neon Postgres project via API and write DATABASE_URL into .env.local without printing the connection string.',
+    mutates_remote: true,
+    possible_gates: ['auth'],
+    args: [],
+    flags: [
+      { flag: '--name <name>', description: 'Neon project name (defaults to project slug).' },
+      { flag: '--region <region>', description: 'Optional Neon region_id (e.g. aws-us-east-1).' }
+    ]
+  },
+  {
+    name: 'billing setup',
+    summary: 'Create a Stripe Product + Price + Webhook endpoint via API and write STRIPE_* keys into .env.local without leaking secrets.',
+    mutates_remote: true,
+    possible_gates: ['auth'],
+    args: [],
+    flags: [
+      { flag: '--name <name>', description: 'Product name (defaults to "<Brand> Pro").' },
+      { flag: '--price-usd <n>', description: 'Price amount in USD (default: 19).' },
+      { flag: '--interval <interval>', description: 'month | year | one_time (default: month).' },
+      { flag: '--domain <domain>', description: 'Target production domain for webhook URL.' }
+    ]
+  },
+  {
+    name: 'billing simulate',
+    summary: 'Sign and POST a realistic HMAC-SHA256 webhook event (Stripe, Paddle, or Creem) to test your local or staging webhook route.',
+    mutates_remote: false,
+    possible_gates: [],
+    args: [],
+    flags: [
+      { flag: '--event <type>', description: 'checkout.session.completed | customer.subscription.deleted | invoice.paid' },
+      { flag: '--url <url>', description: 'Webhook URL (default: http://127.0.0.1:3000/api/webhooks/billing).' },
+      { flag: '--email <email>', description: 'Simulated customer email.' },
+      { flag: '--user-id <id>', description: 'Optional user ID metadata.' },
+      { flag: '--provider <name>', description: 'stripe | paddle | creem (default: stripe).' }
+    ]
   },
   {
     name: 'billing',

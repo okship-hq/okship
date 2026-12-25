@@ -4,7 +4,10 @@ import {
   cmdAdd,
   cmdAudit,
   cmdBilling,
+  cmdBillingSetup,
+  cmdBillingSimulate,
   cmdConnect,
+  cmdDbSetup,
   cmdDeploy,
   cmdDoctor,
   cmdDomainAdd,
@@ -175,10 +178,19 @@ program
   .command('add <module>')
   .description('Add modular SaaS capability (ui, db, auth, billing, email, blog). Free during beta.')
   .option('--provider <name>', 'For billing: stripe | paddle | creem', 'stripe')
+  .option('--theme <name>', 'For ui: obsidian | alabaster', 'obsidian')
   .option('--force', 'Overwrite conflicting user files instead of creating .okship sidecar files')
   .action(async (mod, cmdOpts) => {
     const opts = g();
-    await finish(await cmdAdd(buildCtx(opts), { module: mod, provider: cmdOpts.provider, force: cmdOpts.force }), opts);
+    await finish(
+      await cmdAdd(buildCtx(opts), {
+        module: mod,
+        provider: cmdOpts.provider,
+        theme: cmdOpts.theme,
+        force: cmdOpts.force
+      }),
+      opts
+    );
   });
 
 program
@@ -200,7 +212,7 @@ program
 
 program
   .command('connect <provider>')
-  .description('Connect github, vercel, or cloudflare via localhost ephemeral gate form.')
+  .description('Connect github, vercel, cloudflare, stripe, or neon via localhost ephemeral gate form.')
   .option('--no-open', 'Do not auto-open browser')
   .action(async (provider, cmdOpts) => {
     const opts = g();
@@ -311,12 +323,65 @@ program
     await finish(await cmdLogin(ctx, { poll: cmdOpts.poll, timeoutSeconds: cmdOpts.timeout }), opts);
   });
 
-program
+const dbCmd = program.command('db').description('Database provisioning commands');
+dbCmd
+  .command('setup')
+  .description('Provision a Neon Postgres project and write DATABASE_URL into .env.local.')
+  .option('--name <name>', 'Neon project name')
+  .option('--region <region>', 'Optional Neon region_id (e.g. aws-us-east-1)')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(await cmdDbSetup(buildCtx(opts), { name: cmdOpts.name, region: cmdOpts.region }), opts);
+  });
+
+const billingCmd = program
   .command('billing')
-  .description('Show current plan, features, and limits.')
+  .description('Show plan status, auto-configure Stripe, or simulate HMAC webhooks.')
   .action(async () => {
     const opts = g();
     await finish(await cmdBilling(buildCtx(opts)), opts);
+  });
+
+billingCmd
+  .command('setup')
+  .description('Create Stripe Product + Price + Webhook endpoint and write keys to .env.local.')
+  .option('--name <name>', 'Product name (defaults to "<Brand> Pro")')
+  .option('--price-usd <n>', 'Price amount in USD', (v) => Number(v), 19)
+  .option('--interval <interval>', 'month | year | one_time', 'month')
+  .option('--domain <domain>', 'Production domain for webhook URL')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(
+      await cmdBillingSetup(buildCtx(opts), {
+        name: cmdOpts.name,
+        priceUsd: cmdOpts.priceUsd,
+        interval: cmdOpts.interval,
+        domain: cmdOpts.domain
+      }),
+      opts
+    );
+  });
+
+billingCmd
+  .command('simulate')
+  .description('Sign and POST a realistic HMAC-SHA256 webhook event to test your webhook endpoint.')
+  .option('--event <type>', 'checkout.session.completed | customer.subscription.deleted | invoice.paid', 'checkout.session.completed')
+  .option('--url <url>', 'Target webhook URL', 'http://127.0.0.1:3000/api/webhooks/billing')
+  .option('--email <email>', 'Simulated customer email', 'founder@example.com')
+  .option('--user-id <id>', 'Optional userId metadata')
+  .option('--provider <name>', 'stripe | paddle | creem', 'stripe')
+  .action(async (cmdOpts) => {
+    const opts = g();
+    await finish(
+      await cmdBillingSimulate(buildCtx(opts), {
+        event: cmdOpts.event,
+        url: cmdOpts.url,
+        email: cmdOpts.email,
+        userId: cmdOpts.userId,
+        provider: cmdOpts.provider
+      }),
+      opts
+    );
   });
 
 program

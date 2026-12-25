@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readState, writeState } from './state.js';
 
 export type ModuleName = 'ui' | 'db' | 'auth' | 'billing' | 'email' | 'blog';
 export type BillingProvider = 'stripe' | 'paddle' | 'creem';
+export type UiTheme = 'obsidian' | 'alabaster';
 
 export const AVAILABLE_MODULES: readonly ModuleName[] = [
   'ui',
@@ -17,13 +19,71 @@ export const AVAILABLE_MODULES: readonly ModuleName[] = [
 export interface ModuleResult {
   module: ModuleName;
   provider?: string;
+  theme?: UiTheme;
   files_written: string[];
   conflicts: string[];
   deps_added: Record<string, string>;
   dev_deps_added: Record<string, string>;
   env_keys_added: string[];
+  env_local_keys_initialized?: string[];
   warnings: string[];
   human_actions: string[];
+}
+
+export function upsertEnvLocal(
+  cwd: string,
+  entries: Record<string, string>,
+  opts?: { overwrite?: boolean }
+): string[] {
+  const envPath = path.join(cwd, '.env.local');
+  const existingLines = fs.existsSync(envPath)
+    ? fs.readFileSync(envPath, 'utf8').split(/\r?\n/)
+    : [];
+  const lineIndexByKey = new Map<string, number>();
+  const existingValByKey = new Map<string, string>();
+  existingLines.forEach((raw, idx) => {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) return;
+    const eq = trimmed.indexOf('=');
+    const k = trimmed.slice(0, eq).trim();
+    const v = trimmed.slice(eq + 1).trim();
+    if (k) {
+      lineIndexByKey.set(k, idx);
+      existingValByKey.set(k, v);
+    }
+  });
+
+  const writtenKeys: string[] = [];
+  const nextLines = [...existingLines];
+  while (nextLines.length > 0 && nextLines[nextLines.length - 1] === '') {
+    nextLines.pop();
+  }
+
+  for (const [k, v] of Object.entries(entries)) {
+    const hasIdx = lineIndexByKey.has(k);
+    const existingVal = existingValByKey.get(k) ?? '';
+    if (hasIdx && existingVal.length > 0 && !opts?.overwrite) {
+      continue;
+    }
+    const line = `${k}=${v}`;
+    if (hasIdx) {
+      nextLines[lineIndexByKey.get(k)!] = line;
+    } else {
+      nextLines.push(line);
+    }
+    writtenKeys.push(k);
+  }
+
+  if (writtenKeys.length > 0) {
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.writeFileSync(envPath, nextLines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    try {
+      fs.chmodSync(envPath, 0o600);
+    } catch {
+      // ignore on platforms without chmod
+    }
+  }
+  return writtenKeys;
 }
 
 function detectAppRoot(cwd: string): string {
@@ -145,7 +205,7 @@ function addRouteToSitemap(cwd: string, appRoot: string, routePath: string): voi
 export function installModule(
   cwd: string,
   moduleName: ModuleName,
-  opts?: { provider?: string; dryRun?: boolean; force?: boolean }
+  opts?: { provider?: string; dryRun?: boolean; force?: boolean; theme?: string }
 ): ModuleResult {
   const state = readState(cwd);
   const brand = state?.brand ?? state?.project ?? 'My App';
@@ -161,6 +221,8 @@ export function installModule(
   const hasBilling = Boolean(
     state?.steps['add.billing'] === 'done' || fs.existsSync(path.join(cwd, joinPosix(srcPrefix, 'lib/billing.ts')))
   );
+  const resolvedTheme: UiTheme =
+    opts?.theme && opts.theme.toLowerCase() === 'alabaster' ? 'alabaster' : 'obsidian';
 
   const written: string[] = [];
   const conflicts: string[] = [];
@@ -168,9 +230,11 @@ export function installModule(
   const deps: Record<string, string> = {};
   const devDeps: Record<string, string> = {};
   const envEntries: Record<string, string> = {};
+  const envLocalDefaults: Record<string, string> = {};
   const humanActions: string[] = [];
   const sitemapAdditions: string[] = [];
   let provider: string | undefined;
+  let theme: UiTheme | undefined;
 
   const files: { rel: string; content: string; protectExisting?: boolean }[] = [];
 
@@ -334,24 +398,105 @@ ${leadsDbSave}  return NextResponse.json({
 }
 `
       });
+      theme = resolvedTheme;
+      const isLight = theme === 'alabaster';
+      const t = isLight
+        ? {
+            page: 'min-h-screen bg-[#fafafa] text-[#0f172a]',
+            header: 'border-b border-[#e2e8f0] bg-white/80 backdrop-blur',
+            footer: 'border-t border-[#e2e8f0] bg-white',
+            card: 'rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-sm',
+            cardHi: 'rounded-2xl border-2 border-[#059669] bg-white p-6 shadow-md',
+            heading: 'text-[#0f172a]',
+            muted: 'text-[#475569]',
+            subtle: 'text-[#64748b]',
+            accentBtn: 'rounded-xl bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60',
+            ghostBtn: 'rounded-xl border border-[#cbd5e1] bg-white px-5 py-2.5 text-sm font-semibold text-[#0f172a] hover:border-[#059669]',
+            pill: 'rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-xs font-medium text-[#047857]',
+            surface: 'rounded-2xl border border-[#e2e8f0] bg-white p-8 shadow-sm',
+            toggleWrap: 'inline-flex rounded-xl border border-[#e2e8f0] bg-white p-1 text-xs shadow-sm',
+            toggleOn: 'rounded-lg bg-[#059669] px-3 py-1.5 font-semibold text-white',
+            toggleOff: 'rounded-lg px-3 py-1.5 text-[#475569] hover:text-[#0f172a]'
+          }
+        : {
+            page: 'min-h-screen bg-[#0b0d10] text-[#f4f4f5]',
+            header: 'border-b border-[#232832] bg-[#0b0d10]/85 backdrop-blur',
+            footer: 'border-t border-[#1d222c] bg-[#0b0d10]',
+            card: 'rounded-2xl border border-[#232832] bg-[#111419] p-6',
+            cardHi: 'rounded-2xl border border-[#10b981]/50 bg-[#111419] p-6',
+            heading: 'text-white',
+            muted: 'text-[#98a1b0]',
+            subtle: 'text-[#667085]',
+            accentBtn: 'rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60',
+            ghostBtn: 'rounded-xl border border-[#232832] px-5 py-2.5 text-sm font-semibold text-white hover:border-[#10b981]',
+            pill: 'rounded-full bg-[#10b981]/15 px-2.5 py-0.5 text-xs font-medium text-[#6ee7b7]',
+            surface: 'rounded-2xl border border-[#232832] bg-[#111419] p-8',
+            toggleWrap: 'inline-flex rounded-xl border border-[#232832] bg-[#111419] p-1 text-xs',
+            toggleOn: 'rounded-lg bg-[#10b981] px-3 py-1.5 font-semibold text-[#052e16]',
+            toggleOff: 'rounded-lg px-3 py-1.5 text-[#98a1b0] hover:text-white'
+          };
       files.push({
         rel: joinPosix(srcPrefix, 'components/LandingSections.tsx'),
-        content: `import Link from 'next/link';
+        content: `'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
 import { CheckoutButton } from '@/components/CheckoutButton';
 import { LeadCaptureForm } from '@/components/LeadCaptureForm';
 
+export function SocialProofBar() {
+  const badges = ['Next.js 16', 'Drizzle + Neon Postgres', 'Better Auth', 'HMAC Billing Webhooks', 'llms.txt Ready'];
+  return (
+    <section className="mx-auto max-w-5xl px-6 py-6">
+      <div className="flex flex-wrap items-center justify-center gap-3 text-xs ${t.subtle}">
+        <span className="font-medium uppercase tracking-wider">Built on:</span>
+        {badges.map((b) => (
+          <span key={b} className="${t.pill}">
+            {b}
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function ProblemSolutionSection() {
+  return (
+    <section className="mx-auto grid max-w-5xl gap-4 px-6 py-12 md:grid-cols-2">
+      <div className="${t.card}">
+        <div className="text-xs font-semibold uppercase tracking-wider ${t.subtle}">The Old Way</div>
+        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Days of boilerplate glue</h3>
+        <ul className="mt-3 space-y-2 text-sm ${t.muted}">
+          <li>• Hand-wiring auth tables, OAuth callbacks, and sign-out flows</li>
+          <li>• Debugging webhook signatures and duplicate subscription rows</li>
+          <li>• Shipping without llms.txt, security headers, or refund policies</li>
+        </ul>
+      </div>
+      <div className="${t.cardHi}">
+        <div className="text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-[#059669]' : 'text-[#6ee7b7]'}">With ${brand}</div>
+        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Launch-ready in one afternoon</h3>
+        <ul className="mt-3 space-y-2 text-sm ${t.muted}">
+          <li>• Canonical Postgres schema + Email/OAuth sign-in out of the box</li>
+          <li>• Verified webhooks, idempotent billing sync, and customer portal</li>
+          <li>• Audited for SEO, AI crawlers, Markdown negotiation, and MoR review</li>
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export function FeaturesGrid() {
   const items = [
-    { title: 'Auth & Postgres wired', desc: 'Better Auth tables, email + OAuth login, and Drizzle Postgres schema ready on day one.' },
+    { title: 'Auth & Postgres wired', desc: 'Better Auth 4-table schema, email + OAuth login, and Drizzle Postgres ready on day one.' },
     { title: 'Real billing loop', desc: 'Checkout, HMAC-verified webhooks, subscription sync, and self-serve billing portal.' },
     { title: 'AI-discoverable & compliant', desc: 'Includes llms.txt, JSON-LD, Markdown negotiation, plus Privacy, Terms, and Refund pages.' }
   ];
   return (
-    <section className="mx-auto grid max-w-5xl gap-4 px-6 py-16 md:grid-cols-3">
+    <section className="mx-auto grid max-w-5xl gap-4 px-6 py-14 md:grid-cols-3">
       {items.map((item) => (
-        <div key={item.title} className="rounded-2xl border border-[#232832] bg-[#111419] p-6">
-          <h3 className="text-base font-semibold text-white">{item.title}</h3>
-          <p className="mt-2 text-sm leading-relaxed text-[#98a1b0]">{item.desc}</p>
+        <div key={item.title} className="${t.card}">
+          <h3 className="text-base font-semibold ${t.heading}">{item.title}</h3>
+          <p className="mt-2 text-sm leading-relaxed ${t.muted}">{item.desc}</p>
         </div>
       ))}
     </section>
@@ -359,31 +504,68 @@ export function FeaturesGrid() {
 }
 
 export function PricingSection() {
+  const [annual, setAnnual] = useState(false);
+  const priceLabel = annual ? '$15/mo' : '$19/mo';
+  const subLabel = annual ? 'Billed $180/year (save 20%)' : 'Billed monthly · cancel anytime';
+
   return (
     <section id="pricing" className="mx-auto max-w-5xl px-6 py-16">
-      <h2 className="text-center text-3xl font-semibold text-white">Simple pricing</h2>
-      <p className="mt-2 text-center text-sm text-[#98a1b0]">Start free, upgrade when you need production scale.</p>
+      <h2 className="text-center text-3xl font-semibold ${t.heading}">Simple pricing</h2>
+      <p className="mt-2 text-center text-sm ${t.muted}">Start free, upgrade when you need production scale.</p>
+      <div className="mt-6 flex justify-center">
+        <div className="${t.toggleWrap}">
+          <button type="button" onClick={() => setAnnual(false)} className={annual ? '${t.toggleOff}' : '${t.toggleOn}'}>
+            Monthly
+          </button>
+          <button type="button" onClick={() => setAnnual(true)} className={annual ? '${t.toggleOn}' : '${t.toggleOff}'}>
+            Yearly · Save 20%
+          </button>
+        </div>
+      </div>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-[#232832] bg-[#111419] p-6">
-          <div className="text-sm text-[#98a1b0]">Starter</div>
-          <div className="mt-2 text-3xl font-semibold text-white">$0</div>
-          <p className="mt-2 text-sm text-[#98a1b0]">Try the core workflow free with email or OAuth sign-in.</p>
-          <Link
-            href="/login"
-            className="mt-6 inline-block rounded-xl border border-[#232832] px-5 py-2.5 text-sm font-semibold text-white hover:border-[#10b981]"
-          >
+        <div className="${t.card}">
+          <div className="text-sm ${t.muted}">Starter</div>
+          <div className="mt-2 text-3xl font-semibold ${t.heading}">$0</div>
+          <p className="mt-2 text-sm ${t.muted}">Try the core workflow free with email or OAuth sign-in.</p>
+          <Link href="/login" className="mt-6 inline-block ${t.ghostBtn}">
             Get Started Free
           </Link>
         </div>
-        <div className="rounded-2xl border border-[#10b981]/40 bg-[#111419] p-6">
+        <div className="${t.cardHi}">
           <div className="flex items-center justify-between text-sm">
-            <span className="text-[#6ee7b7]">Pro</span>
-            <span className="rounded-full bg-[#10b981]/15 px-2.5 py-0.5 text-xs text-[#6ee7b7]">Most Popular</span>
+            <span className="font-medium ${isLight ? 'text-[#059669]' : 'text-[#6ee7b7]'}">Pro</span>
+            <span className="${t.pill}">Most Popular</span>
           </div>
-          <div className="mt-2 text-3xl font-semibold text-white">$19/mo</div>
-          <p className="mt-2 text-sm text-[#98a1b0]">Unlimited usage, webhook-synced access, and self-serve billing portal.</p>
-          <CheckoutButton label="Upgrade to Pro" />
+          <div className="mt-2 text-3xl font-semibold ${t.heading}">{priceLabel}</div>
+          <p className="mt-1 text-xs ${t.subtle}">{subLabel}</p>
+          <p className="mt-2 text-sm ${t.muted}">Unlimited usage, webhook-synced access, and self-serve billing portal.</p>
+          <CheckoutButton
+            label={annual ? 'Upgrade Yearly ($180/yr)' : 'Upgrade to Pro'}
+            className="mt-6 inline-block ${t.accentBtn}"
+          />
         </div>
+      </div>
+    </section>
+  );
+}
+
+export function TestimonialsSection() {
+  const quotes = [
+    { quote: 'Replaced two weekends of auth and Stripe webhook debugging with one clean scaffold.', author: 'Alex Rivera', role: 'Indie Maker' },
+    { quote: 'Our payment processor approved our compliance checklist on the very first review.', author: 'Maya Chen', role: 'Founder, SaaS Studio' },
+    { quote: 'AI search crawlers actually read our llms.txt and Markdown docs out of the box.', author: 'Jordan Brooks', role: 'Solo Developer' }
+  ];
+  return (
+    <section className="mx-auto max-w-5xl px-6 py-12">
+      <div className="grid gap-4 md:grid-cols-3">
+        {quotes.map((q) => (
+          <figure key={q.author} className="${t.card}">
+            <blockquote className="text-sm leading-relaxed ${t.heading}">&ldquo;{q.quote}&rdquo;</blockquote>
+            <figcaption className="mt-4 text-xs ${t.subtle}">
+              <span className="font-medium ${t.heading}">{q.author}</span> · {q.role}
+            </figcaption>
+          </figure>
+        ))}
       </div>
     </section>
   );
@@ -392,9 +574,9 @@ export function PricingSection() {
 export function CtaSection() {
   return (
     <section className="mx-auto max-w-3xl px-6 py-14 text-center">
-      <div className="rounded-2xl border border-[#232832] bg-[#111419] p-8">
-        <h2 className="text-2xl font-semibold text-white">Ready to launch with ${brand}?</h2>
-        <p className="mt-2 text-sm text-[#98a1b0]">Get product updates or jump straight into your workspace.</p>
+      <div className="${t.surface}">
+        <h2 className="text-2xl font-semibold ${t.heading}">Ready to launch with ${brand}?</h2>
+        <p className="mt-2 text-sm ${t.muted}">Get product updates or jump straight into your workspace.</p>
         <LeadCaptureForm source="cta" />
       </div>
     </section>
@@ -404,17 +586,21 @@ export function CtaSection() {
 export function FaqSection() {
   const faqs = [
     { q: 'Can I cancel anytime?', a: 'Yes — open the billing portal directly from your dashboard to cancel or change plans in one click.' },
+    { q: 'What happens after I upgrade?', a: 'A signed webhook updates your subscription row idempotently in Postgres and unlocks Pro immediately.' },
     { q: 'How do I get support?', a: 'Email support@${domain} and we respond within 24 hours.' }
   ];
   return (
     <section className="mx-auto max-w-3xl px-6 py-16">
-      <h2 className="text-center text-2xl font-semibold text-white">FAQ</h2>
+      <h2 className="text-center text-2xl font-semibold ${t.heading}">FAQ</h2>
       <div className="mt-6 space-y-3">
         {faqs.map((f) => (
-          <div key={f.q} className="rounded-xl border border-[#232832] bg-[#111419] p-5">
-            <h3 className="text-sm font-semibold text-white">{f.q}</h3>
-            <p className="mt-1.5 text-sm text-[#98a1b0]">{f.a}</p>
-          </div>
+          <details key={f.q} className="${t.card} p-5 group">
+            <summary className="cursor-pointer list-none text-sm font-semibold ${t.heading} flex items-center justify-between">
+              <span>{f.q}</span>
+              <span className="${t.subtle} transition group-open:rotate-45">+</span>
+            </summary>
+            <p className="mt-2 text-sm ${t.muted}">{f.a}</p>
+          </details>
         ))}
       </div>
     </section>
@@ -429,13 +615,13 @@ import { PricingSection, FaqSection } from '@/components/LandingSections';
 
 export default function PricingPage() {
   return (
-    <div className="min-h-screen bg-[#0b0d10] text-[#f4f4f5]">
-      <header className="border-b border-[#232832]">
+    <div className="${t.page}">
+      <header className="${t.header}">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
           <Link href="/" className="font-mono text-sm font-semibold">${brand}</Link>
-          <div className="flex items-center gap-4 text-xs text-[#98a1b0]">
-            <Link href="/dashboard" className="hover:text-white">Dashboard</Link>
-            <Link href="/login" className="hover:text-white">Sign In</Link>
+          <div className="flex items-center gap-4 text-xs ${t.muted}">
+            <Link href="/dashboard" className="hover:underline">Dashboard</Link>
+            <Link href="/login" className="hover:underline">Sign In</Link>
           </div>
         </div>
       </header>
@@ -450,51 +636,65 @@ export default function PricingPage() {
         rel: joinPosix(appRoot, 'page.tsx'),
         protectExisting: true,
         content: `import Link from 'next/link';
-import { CtaSection, FaqSection, FeaturesGrid, PricingSection } from '@/components/LandingSections';
+import {
+  CtaSection,
+  FaqSection,
+  FeaturesGrid,
+  PricingSection,
+  ProblemSolutionSection,
+  SocialProofBar,
+  TestimonialsSection
+} from '@/components/LandingSections';
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#0b0d10] text-[#f4f4f5]">
-      <header className="border-b border-[#232832]">
+    <div className="${t.page}">
+      <header className="${t.header}">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
           <span className="font-mono text-sm font-semibold">${brand}</span>
-          <div className="flex items-center gap-4 text-xs text-[#98a1b0]">
-            <Link href="/pricing" className="hover:text-white">Pricing</Link>
-            <Link href="/blog" className="hover:text-white">Blog</Link>
-            <Link href="/login" className="rounded-lg bg-[#10b981] px-3 py-1.5 font-semibold text-[#052e16]">
+          <div className="flex items-center gap-4 text-xs ${t.muted}">
+            <Link href="/pricing" className="hover:underline">Pricing</Link>
+            <Link href="/blog" className="hover:underline">Blog</Link>
+            <Link href="/login" className="${t.accentBtn} px-3 py-1.5 text-xs">
               Sign In
             </Link>
           </div>
         </div>
       </header>
       <main>
-        <section className="mx-auto max-w-4xl px-6 pb-12 pt-24 text-center">
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">${brand}</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-[#98a1b0]">
-            Ship faster with an AI-discoverable, compliance-ready SaaS built on Next.js.
+        <section className="mx-auto max-w-4xl px-6 pb-8 pt-20 text-center">
+          <div className="mb-4 flex justify-center">
+            <span className="${t.pill}">Theme: ${theme} · AI-Discoverable SaaS</span>
+          </div>
+          <h1 className="text-4xl font-semibold tracking-tight ${t.heading} sm:text-6xl">${brand}</h1>
+          <p className="mx-auto mt-5 max-w-2xl text-lg ${t.muted}">
+            Ship faster with an AI-discoverable, compliance-ready SaaS built on Next.js, Better Auth, and Postgres.
           </p>
-          <div className="mt-8 flex justify-center gap-3">
-            <Link href="/login" className="rounded-xl bg-[#10b981] px-6 py-3 text-sm font-semibold text-[#052e16]">
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <Link href="/login" className="${t.accentBtn} px-6 py-3">
               Get Started
             </Link>
-            <Link href="/pricing" className="rounded-xl border border-[#232832] px-6 py-3 text-sm text-[#d4d4d8]">
+            <Link href="/pricing" className="${t.ghostBtn} px-6 py-3">
               View Pricing
             </Link>
           </div>
         </section>
+        <SocialProofBar />
+        <ProblemSolutionSection />
         <FeaturesGrid />
         <PricingSection />
+        <TestimonialsSection />
         <CtaSection />
         <FaqSection />
       </main>
-      <footer className="border-t border-[#1d222c] py-8">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 text-xs text-[#667085]">
+      <footer className="${t.footer} py-8">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 text-xs ${t.subtle}">
           <span>${brand}</span>
           <div className="flex gap-5">
-            <Link href="/privacy" className="hover:text-white">Privacy</Link>
-            <Link href="/terms" className="hover:text-white">Terms</Link>
-            <Link href="/refund" className="hover:text-white">Refund</Link>
-            <a href="mailto:support@${domain}" className="hover:text-white">support@${domain}</a>
+            <Link href="/privacy" className="hover:underline">Privacy</Link>
+            <Link href="/terms" className="hover:underline">Terms</Link>
+            <Link href="/refund" className="hover:underline">Refund</Link>
+            <a href="mailto:support@${domain}" className="hover:underline">support@${domain}</a>
           </div>
         </div>
       </footer>
@@ -1077,19 +1277,77 @@ export const dynamic = 'force-dynamic';
 export default async function DashboardPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect('/login');
+
+  const checklist = [
+    {
+      label: 'Database (DATABASE_URL)',
+      ready: Boolean(process.env.DATABASE_URL),
+      hint: 'Run okship db setup --json or set DATABASE_URL in .env.local'
+    },
+    {
+      label: 'Auth Secret (BETTER_AUTH_SECRET)',
+      ready: Boolean(process.env.BETTER_AUTH_SECRET),
+      hint: 'Auto-generated in .env.local by okship add auth'
+    },
+    {
+      label: 'Billing Key (Stripe / Paddle / Creem)',
+      ready: Boolean(
+        process.env.STRIPE_SECRET_KEY || process.env.PADDLE_API_KEY || process.env.CREEM_API_KEY
+      ),
+      hint: 'Run okship billing setup --json to configure Stripe automatically'
+    },
+    {
+      label: 'Email (RESEND_API_KEY)',
+      ready: Boolean(process.env.RESEND_API_KEY),
+      hint: 'Set RESEND_API_KEY in .env.local to send welcome & receipt emails'
+    }
+  ];
+
   return (
-    <main className="mx-auto max-w-4xl px-6 py-12">
-      <header className="flex items-center justify-between border-b border-[#232832] pb-5">
+    <main className="mx-auto max-w-4xl px-6 py-10">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#232832] pb-5">
         <div>
           <Link href="/" className="font-mono text-xs text-[#667085] hover:text-white">${brand}</Link>
-          <h1 className="mt-1 text-2xl font-semibold text-white">Dashboard</h1>
+          <h1 className="mt-1 text-2xl font-semibold text-white">Workspace</h1>
         </div>
-        <SignOutButton />
+        <div className="flex items-center gap-3">
+          <Link href="/pricing" className="text-xs text-[#98a1b0] hover:text-white">Pricing</Link>
+          <SignOutButton />
+        </div>
       </header>
+
       <p className="mt-4 text-sm text-[#98a1b0]">
         Signed in as <span className="text-white">{session.user.email}</span>
       </p>
+
       <DashboardBillingBar />
+
+      <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-5">
+        <h2 className="text-sm font-semibold text-white">Production Readiness Checklist</h2>
+        <p className="mt-1 text-xs text-[#667085]">Shows env var presence only (values are never exposed).</p>
+        <div className="mt-4 space-y-2.5">
+          {checklist.map((item) => (
+            <div key={item.label} className="flex items-center justify-between rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-3">
+              <div>
+                <div className="text-sm font-medium text-white">
+                  <span className={item.ready ? 'mr-2 text-[#10b981]' : 'mr-2 text-[#f59e0b]'}>
+                    {item.ready ? '✓' : '●'}
+                  </span>
+                  {item.label}
+                </div>
+                {!item.ready && <div className="mt-0.5 pl-5 text-xs text-[#667085]">{item.hint}</div>}
+              </div>
+              <span
+                className={\`rounded-full px-2.5 py-0.5 font-mono text-[11px] \${
+                  item.ready ? 'bg-[#10b981]/15 text-[#6ee7b7]' : 'bg-[#232832] text-[#98a1b0]'
+                }\`}
+              >
+                {item.ready ? 'configured' : 'missing'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
     </main>
   );
 }
@@ -1098,8 +1356,10 @@ export default async function DashboardPage() {
       if (!hasDb) {
         warnings.push('db module not detected — run `okship add db --json` first to persist users and sessions in Postgres.');
       }
+      envLocalDefaults['BETTER_AUTH_SECRET'] = crypto.randomBytes(32).toString('hex');
+      envLocalDefaults['BETTER_AUTH_URL'] = 'http://localhost:3000';
       humanActions.push(`Set OAuth callback URLs to https://${domain}/api/auth/callback/github and /google.`);
-      humanActions.push('Generate BETTER_AUTH_SECRET (openssl rand -hex 32) and store in .env.local / Vercel.');
+      humanActions.push('BETTER_AUTH_SECRET and BETTER_AUTH_URL were auto-initialized in .env.local (set production values in Vercel).');
       break;
     }
 
@@ -1955,6 +2215,7 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
   let depsAdded: Record<string, string> = {};
   let devDepsAdded: Record<string, string> = {};
   let envKeysAdded: string[] = [];
+  let envLocalInitialized: string[] = [];
 
   if (!opts?.dryRun) {
     for (const f of files) {
@@ -1969,6 +2230,10 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
 
     const envRes = appendEnvExample(cwd, envEntries);
     envKeysAdded = envRes.added;
+
+    if (Object.keys(envLocalDefaults).length > 0) {
+      envLocalInitialized = upsertEnvLocal(cwd, envLocalDefaults, { overwrite: false });
+    }
 
     if (moduleName === 'billing' && provider) {
       const otherPrefixes = ['stripe', 'paddle', 'creem']
@@ -2001,11 +2266,13 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
   return {
     module: moduleName,
     provider,
+    theme,
     files_written: written,
     conflicts,
     deps_added: depsAdded,
     dev_deps_added: devDepsAdded,
     env_keys_added: envKeysAdded,
+    ...(envLocalInitialized.length ? { env_local_keys_initialized: envLocalInitialized } : {}),
     warnings,
     human_actions: humanActions
   };

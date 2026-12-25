@@ -10,7 +10,7 @@ export function GET() {
       local: {
         transport: 'stdio',
         install: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh',
-        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz',
+        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.3.0/okship-0.3.0.tgz',
         command: 'okship',
         args: ['mcp']
       },
@@ -18,7 +18,7 @@ export function GET() {
         transport: 'streamable-http',
         url: 'https://okship.vyrakit.com/mcp',
         auth: 'none_required_for_readonly_tools',
-        tools: ['audit_url', 'search_docs', 'get_spec']
+        tools: ['audit_url', 'compare_urls', 'generate_launch_files', 'search_docs', 'get_spec']
       },
       skill_url: 'https://okship.vyrakit.com/SKILL.md',
       llms_txt: 'https://okship.vyrakit.com/llms.txt'

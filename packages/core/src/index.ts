@@ -2,6 +2,7 @@ export * from './secrets.js';
 export * from './state.js';
 export * from './validation.js';
 export * from './audit.js';
+export * from './launch-files.js';
 export * from './local-gate.js';
 export * from './providers.js';
 export * from './templates.js';

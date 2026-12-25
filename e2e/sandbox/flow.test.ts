@@ -8,7 +8,10 @@ import {
   SsrfBlockedError,
   cmdAdd,
   cmdAudit,
+  cmdBillingSetup,
+  cmdBillingSimulate,
   cmdConnect,
+  cmdDbSetup,
   cmdDeploy,
   cmdDoctor,
   cmdDomainAdd,
@@ -605,5 +608,87 @@ describe('sandbox E2E flow', () => {
     expect(fs.readFileSync(path.join(dir, 'src/components/CheckoutButton.tsx'), 'utf8')).toContain('/api/billing/checkout');
     expect(fs.readFileSync(path.join(dir, 'src/app/api/leads/route.ts'), 'utf8')).toContain('onConflictDoNothing');
     expect(fs.readFileSync(path.join(dir, 'src/lib/email.ts'), 'utf8')).toContain('sendWelcomeEmail');
+  });
+
+  it('supports v0.3.0 auto .env.local secret, db setup, billing setup/simulate, and alabaster UI theme', async () => {
+    const root = makeTmp();
+    const store = createMemorySecretStore({
+      stripe: 'sk_test_mock_secret_123',
+      neon: 'neon_api_mock_secret_456'
+    });
+    await cmdInit({ cwd: root, secretStore: store }, { slug: 'v3-app', brand: 'V3 App', domain: 'v3.example.com' });
+    const dir = path.join(root, 'v3-app');
+
+    // 1. add auth auto-initializes BETTER_AUTH_SECRET in .env.local
+    const authRes = await cmdAdd({ cwd: dir, secretStore: store }, { module: 'auth' });
+    expect(authRes.exitCode).toBe(EXIT_CODES.OK);
+    const envAfterAuth = fs.readFileSync(path.join(dir, '.env.local'), 'utf8');
+    expect(envAfterAuth).toMatch(/BETTER_AUTH_SECRET=[a-f0-9]{64}/);
+    expect(fs.readFileSync(path.join(dir, 'src/app/dashboard/page.tsx'), 'utf8')).toContain('Production Readiness Checklist');
+
+    // 2. add ui --theme alabaster
+    const uiRes = await cmdAdd({ cwd: dir, secretStore: store }, { module: 'ui', theme: 'alabaster', force: true });
+    expect(uiRes.exitCode).toBe(EXIT_CODES.OK);
+    const landing = fs.readFileSync(path.join(dir, 'src/components/LandingSections.tsx'), 'utf8');
+    expect(landing).toContain("'use client'");
+    expect(landing).toContain('Yearly · Save 20%');
+    expect(fs.readFileSync(path.join(dir, 'src/app/page.tsx'), 'utf8')).toContain('bg-[#fafafa]');
+
+    // 3. cmdDbSetup (mock Neon API -> writes DATABASE_URL, never leaks URI)
+    const neonUrl = 'postgresql://neondb_owner:supersecret@ep-demo.us-east-1.aws.neon.tech/neondb';
+    const mockNeonFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://console.neon.tech/api/v2/projects') {
+        return new Response(
+          JSON.stringify({
+            project: { id: 'proj_mock_1', name: 'v3-app' },
+            connection_uris: [{ connection_uri: neonUrl }]
+          }),
+          { status: 201 }
+        );
+      }
+      return new Response('', { status: 404 });
+    };
+    const dbSetupRes = await cmdDbSetup({ cwd: dir, secretStore: store, fetchImpl: mockNeonFetch }, { name: 'v3-app' });
+    expect(dbSetupRes.exitCode).toBe(EXIT_CODES.OK);
+    expect(JSON.stringify(dbSetupRes.envelope)).not.toContain('supersecret');
+    expect(fs.readFileSync(path.join(dir, '.env.local'), 'utf8')).toContain(`DATABASE_URL=${neonUrl}`);
+
+    // 4. cmdBillingSetup (mock Stripe API -> creates product/price/webhook & writes .env.local without leaking secret)
+    const mockStripeFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.stripe.com/v1/products') {
+        return new Response(JSON.stringify({ id: 'prod_mock_1' }), { status: 200 });
+      }
+      if (url === 'https://api.stripe.com/v1/prices') {
+        return new Response(JSON.stringify({ id: 'price_mock_1' }), { status: 200 });
+      }
+      if (url.startsWith('https://api.stripe.com/v1/webhook_endpoints') && (init?.method ?? 'GET') === 'GET') {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (url === 'https://api.stripe.com/v1/webhook_endpoints' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ id: 'we_mock_1', url: 'https://v3.example.com/api/webhooks/billing', secret: 'whsec_mock_secret_789' }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    };
+    const billRes = await cmdBillingSetup({ cwd: dir, secretStore: store, fetchImpl: mockStripeFetch }, { priceUsd: 29, interval: 'month' });
+    expect(billRes.exitCode).toBe(EXIT_CODES.OK);
+    expect(billRes.envelope.data?.price_id).toBe('price_mock_1');
+    expect(JSON.stringify(billRes.envelope)).not.toContain('whsec_mock_secret_789');
+    expect(JSON.stringify(billRes.envelope)).not.toContain('sk_test_mock_secret_123');
+    const envAfterBill = fs.readFileSync(path.join(dir, '.env.local'), 'utf8');
+    expect(envAfterBill).toContain('STRIPE_PRICE_ID=price_mock_1');
+    expect(envAfterBill).toContain('STRIPE_WEBHOOK_SECRET=whsec_mock_secret_789');
+
+    // 5. cmdBillingSimulate signs real HMAC-SHA256 Stripe webhook
+    let capturedSig = '';
+    const mockWhFetch: typeof fetch = async (_input, init) => {
+      capturedSig = new Headers(init?.headers).get('stripe-signature') ?? '';
+      return new Response(JSON.stringify({ received: true, kind: 'subscription_upsert' }), { status: 200 });
+    };
+    const simRes = await cmdBillingSimulate({ cwd: dir, secretStore: store, fetchImpl: mockWhFetch }, { event: 'checkout.session.completed' });
+    expect(simRes.exitCode).toBe(EXIT_CODES.OK);
+    expect(simRes.envelope.data?.ok).toBe(true);
+    expect(capturedSig).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
   });
 });

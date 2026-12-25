@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { DnsLookupError, runAudit, SsrfBlockedError } from '@okship/core';
+import { buildAuditFixPrompt, DnsLookupError, runAudit, SsrfBlockedError } from '@okship/core';
 import { checkRateLimit, saveAudit } from '@/lib/store';
 
 export const runtime = 'nodejs';
@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       id: saved.id,
       share_url: `${origin}/audit/${saved.id}`,
+      fix_prompt: buildAuditFixPrompt(result),
       result
     });
   } catch (err) {

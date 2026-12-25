@@ -21,7 +21,7 @@
 
 You can inspect okship on [Glama MCP Directory](https://glama.ai/mcp/servers/okship-hq/okship) (and the hosted remote connector at [glama.ai/mcp/connectors/io.github.okship-hq/okship](https://glama.ai/mcp/connectors/io.github.okship-hq/okship)) before installing anything:
 
-- Browse the server's tools (`audit_url`, `search_docs`, `get_spec`, plus 11 local stdio tools) and check its quality score
+- Browse the server's tools (`audit_url`, `compare_urls`, `generate_launch_files`, `search_docs`, `get_spec`, plus 11 local stdio tools) and check its quality score
 - Test the server online using [MCP Inspector](https://glama.ai/mcp/inspector)
 
 ## Install
@@ -31,7 +31,7 @@ curl -fsSL https://okship.vyrakit.com/install.sh | sh
 okship init my-app --json
 
 # Or install the standalone tarball directly
-npm install -g https://github.com/okship-hq/okship/releases/download/v0.2.0/okship-0.2.0.tgz
+npm install -g https://github.com/okship-hq/okship/releases/download/v0.3.0/okship-0.3.0.tgz
 
 # Agent Skill (works across Claude Code, Codex, Cursor, Gemini CLI, Antigravity)
 npx skills add okship-hq/okship
@@ -41,7 +41,7 @@ npx skills add okship-hq/okship
 ```
 
 ## Status
-**Free Beta (v0.2.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
+**Free Beta (v0.3.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
 
 ## Development
 ```bash

@@ -60,14 +60,39 @@ describe('MCP servers', () => {
     await server.close();
   });
 
-  it('exposes remote read-only MCP tools with SSRF blocking', async () => {
-    const server = createRemoteMcpServer();
+  it('exposes remote read-only MCP tools (audit, compare, launch files) with SSRF blocking', async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('https://good.example.com')) {
+        if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /\nUser-agent: GPTBot\nAllow: /\n', { status: 200 });
+        if (url.endsWith('/llms.txt')) return new Response('# Good\n', { status: 200 });
+        if (url.endsWith('/sitemap.xml')) return new Response('<urlset/>', { status: 200 });
+        if (['/privacy', '/terms', '/refund'].some((p) => url.endsWith(p))) return new Response('ok', { status: 200 });
+        return new Response(
+          '<!doctype html><html><head><title>Good SaaS Platform</title><meta name="description" content="A great launch-ready SaaS."/><link rel="canonical" href="https://good.example.com/"/><meta property="og:title" content="Good"/><meta property="og:image" content="https://good.example.com/og.png"/><meta name="twitter:card" content="summary_large_image"/><script type="application/ld+json">{}</script></head><body><h1>Good</h1><a href="mailto:hi@good.example.com">hi</a></body></html>',
+          { status: 200, headers: { 'content-type': 'text/html', 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff' } }
+        );
+      }
+      if (url.startsWith('https://weak.example.com')) {
+        if (url.endsWith('/')) return new Response('<html><head><title>Weak</title></head><body>hi</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        return new Response('', { status: 404 });
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const server = createRemoteMcpServer({ allowPrivateNetwork: true, fetchImpl: mockFetch });
     const client = new Client({ name: 'remote-test', version: '1.0.0' });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(st), client.connect(ct)]);
 
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['audit_url', 'get_spec', 'search_docs']);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'audit_url',
+      'compare_urls',
+      'generate_launch_files',
+      'get_spec',
+      'search_docs'
+    ]);
 
     const specRes = await client.callTool({ name: 'get_spec', arguments: {} });
     expect((specRes.structuredContent as { protocol_version: string }).protocol_version).toBe('1');
@@ -75,13 +100,37 @@ describe('MCP servers', () => {
     const searchRes = await client.callTool({ name: 'search_docs', arguments: { query: 'vercel' } });
     expect(((searchRes.structuredContent as { errors: unknown[] }).errors).length).toBeGreaterThan(0);
 
-    const ssrfRes = await client.callTool({
+    const genRes = await client.callTool({
+      name: 'generate_launch_files',
+      arguments: { brand: 'DemoApp', domain: 'demoapp.io' }
+    });
+    const genFiles = (genRes.structuredContent as { files: Record<string, string> }).files;
+    expect(Object.keys(genFiles)).toHaveLength(7);
+    expect(genFiles['public/llms.txt']).toContain('DemoApp');
+    expect(genFiles['src/proxy.ts']).toContain('text/markdown');
+
+    const cmpRes = await client.callTool({
+      name: 'compare_urls',
+      arguments: { url_a: 'https://weak.example.com/', url_b: 'https://good.example.com/' }
+    });
+    const cmp = cmpRes.structuredContent as { delta: number; gaps_where_a_trails_b: unknown[] };
+    expect(cmp.delta).toBeLessThan(0);
+    expect(cmp.gaps_where_a_trails_b.length).toBeGreaterThan(0);
+
+    await client.close();
+    await server.close();
+
+    // Separate strict SSRF check (no allowPrivateNetwork)
+    const strictServer = createRemoteMcpServer();
+    const strictClient = new Client({ name: 'strict-test', version: '1.0.0' });
+    const [sct, sst] = InMemoryTransport.createLinkedPair();
+    await Promise.all([strictServer.connect(sst), strictClient.connect(sct)]);
+    const ssrfRes = await strictClient.callTool({
       name: 'audit_url',
       arguments: { url: 'http://127.0.0.1:9999' }
     });
     expect(ssrfRes.isError).toBe(true);
-
-    await client.close();
-    await server.close();
+    await strictClient.close();
+    await strictServer.close();
   });
 });

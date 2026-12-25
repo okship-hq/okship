@@ -372,3 +372,102 @@ export async function submitIndexNow(opts: {
     accepted: res.status === 200 || res.status === 202
   };
 }
+
+export function createStripeAdapter(secretKey: string, fetchImpl: typeof fetch = fetch) {
+  const base = 'https://api.stripe.com/v1';
+  const formHeaders = {
+    authorization: `Bearer ${secretKey}`,
+    'content-type': 'application/x-www-form-urlencoded'
+  };
+
+  return {
+    async createProductAndPrice(opts: {
+      name: string;
+      amountUsd: number;
+      interval: 'month' | 'year' | 'one_time';
+    }): Promise<{ product_id: string; price_id: string }> {
+      const prodBody = new URLSearchParams({ name: opts.name });
+      const prod = await fetchJson<{ id: string }>(
+        `${base}/products`,
+        { method: 'POST', headers: formHeaders, body: prodBody },
+        fetchImpl
+      );
+      const priceBody = new URLSearchParams({
+        product: prod.id,
+        unit_amount: String(Math.round(opts.amountUsd * 100)),
+        currency: 'usd'
+      });
+      if (opts.interval !== 'one_time') {
+        priceBody.set('recurring[interval]', opts.interval);
+      }
+      const price = await fetchJson<{ id: string }>(
+        `${base}/prices`,
+        { method: 'POST', headers: formHeaders, body: priceBody },
+        fetchImpl
+      );
+      return { product_id: prod.id, price_id: price.id };
+    },
+    async ensureWebhookEndpoint(opts: {
+      url: string;
+      events: string[];
+    }): Promise<{ id: string; url: string; secret?: string; created: boolean }> {
+      const list = await fetchJson<{ data?: Array<{ id: string; url: string }> }>(
+        `${base}/webhook_endpoints?limit=50`,
+        { method: 'GET', headers: { authorization: `Bearer ${secretKey}` } },
+        fetchImpl
+      );
+      const existing = list.data?.find((e) => e.url === opts.url);
+      if (existing) {
+        return { id: existing.id, url: existing.url, created: false };
+      }
+      const body = new URLSearchParams({ url: opts.url });
+      for (const evt of opts.events) {
+        body.append('enabled_events[]', evt);
+      }
+      const created = await fetchJson<{ id: string; url: string; secret?: string }>(
+        `${base}/webhook_endpoints`,
+        { method: 'POST', headers: formHeaders, body },
+        fetchImpl
+      );
+      return { id: created.id, url: created.url, secret: created.secret, created: true };
+    }
+  };
+}
+
+export function createNeonAdapter(apiKey: string, fetchImpl: typeof fetch = fetch) {
+  const base = 'https://console.neon.tech/api/v2';
+  const headers = {
+    authorization: `Bearer ${apiKey}`,
+    'content-type': 'application/json',
+    accept: 'application/json'
+  };
+
+  return {
+    async createProject(opts: {
+      name: string;
+      regionId?: string;
+    }): Promise<{ project_id: string; name: string; database_url: string }> {
+      const body: Record<string, unknown> = {
+        project: {
+          name: opts.name,
+          ...(opts.regionId ? { region_id: opts.regionId } : {})
+        }
+      };
+      const res = await fetchJson<{
+        project?: { id?: string; name?: string };
+        connection_uris?: Array<{ connection_uri?: string }>;
+      }>(
+        `${base}/projects`,
+        { method: 'POST', headers, body: JSON.stringify(body) },
+        fetchImpl
+      );
+      const projectId = res.project?.id ?? '';
+      const name = res.project?.name ?? opts.name;
+      const databaseUrl = res.connection_uris?.[0]?.connection_uri ?? '';
+      if (!projectId || !databaseUrl) {
+        throw new ProviderError(502, 'Neon response missing project id or connection URI.');
+      }
+      return { project_id: projectId, name, database_url: databaseUrl };
+    }
+  };
+}
