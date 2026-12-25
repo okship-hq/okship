@@ -691,4 +691,71 @@ describe('sandbox E2E flow', () => {
     expect(simRes.envelope.data?.ok).toBe(true);
     expect(capturedSig).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
   });
+
+  it('supports v0.4.0 1-command --stack ai-saas with terminal theme, Magic Link, Markdown blog + RSS + OG, credits/ai/admin, and Lemon Squeezy simulator', async () => {
+    const root = makeTmp();
+    const store = createMemorySecretStore();
+    const initRes = await cmdInit(
+      { cwd: root, secretStore: store },
+      {
+        slug: 'ai-starter',
+        brand: 'AI Starter',
+        domain: 'ai.example.com',
+        stack: 'ai-saas',
+        theme: 'terminal',
+        provider: 'lemonsqueezy'
+      }
+    );
+    expect(initRes.exitCode).toBe(EXIT_CODES.OK);
+    expect(initRes.envelope.data?.stack).toBe('ai-saas');
+    expect(initRes.envelope.data?.modules_installed).toEqual([
+      'db',
+      'auth',
+      'billing',
+      'credits',
+      'ai',
+      'ui',
+      'email',
+      'blog',
+      'admin'
+    ]);
+
+    const dir = path.join(root, 'ai-starter');
+    expect(fs.existsSync(path.join(dir, 'src/config.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/lib/seo.ts'))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'src/db/schema.ts'), 'utf8')).toContain('creditBalances');
+    expect(fs.readFileSync(path.join(dir, 'src/lib/auth.ts'), 'utf8')).toContain('magicLink');
+    expect(fs.readFileSync(path.join(dir, 'src/components/AuthForm.tsx'), 'utf8')).toContain('/api/auth/sign-in/magic-link');
+    expect(fs.existsSync(path.join(dir, 'src/components/AccountMenu.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/components/DashboardWorkspaceExtras.tsx'))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'src/lib/billing.ts'), 'utf8')).toContain("ACTIVE_BILLING_PROVIDER: BillingProvider = 'lemonsqueezy'");
+    expect(fs.readFileSync(path.join(dir, 'src/lib/credits.ts'), 'utf8')).toContain('deductCredits');
+    expect(fs.readFileSync(path.join(dir, 'src/app/api/ai/generate/route.ts'), 'utf8')).toContain('x-credits-remaining');
+    expect(fs.readFileSync(path.join(dir, 'src/app/admin/page.tsx'), 'utf8')).toContain('Founder Admin');
+    expect(fs.existsSync(path.join(dir, 'content/posts/introducing-ai-starter.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/app/blog/rss.xml/route.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/app/blog/[slug]/opengraph-image.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/components/ui/Modal.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/components/ui/Toast.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/components/ui/FeaturesTabs.tsx'))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'src/app/page.tsx'), 'utf8')).toContain('bg-[#070b08]');
+
+    // Test Lemon Squeezy HMAC webhook simulation
+    fs.appendFileSync(path.join(dir, '.env.local'), 'LEMONSQUEEZY_WEBHOOK_SECRET=ls_test_wh_secret_123\n');
+    let lsSig = '';
+    let lsBody = '';
+    const mockLsFetch: typeof fetch = async (_input, init) => {
+      lsSig = new Headers(init?.headers).get('x-signature') ?? '';
+      lsBody = String(init?.body ?? '');
+      return new Response(JSON.stringify({ received: true, provider: 'lemonsqueezy', kind: 'subscription_upsert' }), { status: 200 });
+    };
+    const lsSim = await cmdBillingSimulate(
+      { cwd: dir, secretStore: store, fetchImpl: mockLsFetch },
+      { provider: 'lemonsqueezy', event: 'subscription_created', email: 'buyer@ai.example.com' }
+    );
+    expect(lsSim.exitCode).toBe(EXIT_CODES.OK);
+    expect(lsSim.envelope.data?.ok).toBe(true);
+    expect(lsSig).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.parse(lsBody).meta.event_name).toBe('subscription_created');
+  });
 });

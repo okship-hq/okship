@@ -197,11 +197,35 @@ async function createGate(
 
 export async function cmdInit(
   ctx: EngineContext,
-  args: { slug: string; template?: string; brand?: string; domain?: string; adopt?: boolean }
+  args: {
+    slug: string;
+    template?: string;
+    brand?: string;
+    domain?: string;
+    adopt?: boolean;
+    stack?: string;
+    theme?: string;
+    provider?: string;
+  }
 ): Promise<CommandOutcome> {
   const startedAt = Date.now();
   const runId = makeRunId();
   const baseOpts = { command: 'init', runId, startedAt, dryRun: ctx.dryRun };
+
+  const rawStack = (args.stack ?? 'minimal').toLowerCase();
+  if (!['minimal', 'saas', 'ai-saas'].includes(rawStack)) {
+    return failedEnvelope(
+      'E_INPUT_INVALID_SLUG',
+      `Unsupported stack "${args.stack}". Use minimal, saas, or ai-saas.`,
+      { ...baseOpts, fix: 'Pass --stack minimal, --stack saas, or --stack ai-saas.' }
+    );
+  }
+  const resolvedStack = rawStack as 'minimal' | 'saas' | 'ai-saas';
+  const STACK_MODULES: Record<'minimal' | 'saas' | 'ai-saas', ModuleName[]> = {
+    minimal: [],
+    saas: ['db', 'auth', 'billing', 'ui', 'email', 'blog', 'admin'],
+    'ai-saas': ['db', 'auth', 'billing', 'credits', 'ai', 'ui', 'email', 'blog', 'admin']
+  };
 
   // Support adopting an existing project via `okship init .` or `--adopt`
   const isAdopt = args.slug === '.' || Boolean(args.adopt);
@@ -319,12 +343,16 @@ export async function cmdInit(
         slug: resolvedSlug,
         brand,
         template: templateName,
+        stack: resolvedStack,
+        theme: args.theme ?? 'obsidian',
+        provider: args.provider ?? 'stripe',
         domain,
+        planned_modules: STACK_MODULES[resolvedStack],
         planned_files: ['AGENTS.md', '.agents/skills/okship/SKILL.md', 'public/llms.txt', 'public/robots.txt', 'src/app/privacy/page.tsx', 'src/app/terms/page.tsx', 'src/app/refund/page.tsx', '.okship/state.json']
       },
       {
         ...baseOpts,
-        next: [{ cmd: `okship init ${resolvedSlug} --json`, why: 'Create the project files.', auto: true }]
+        next: [{ cmd: `okship init ${resolvedSlug} --stack ${resolvedStack} --json`, why: 'Create the project files.', auto: true }]
       }
     );
   }
@@ -364,19 +392,39 @@ export async function cmdInit(
   state.last_run_id = runId;
   writeState(targetDir, state);
 
-  emit(ctx, runId, 'step.done', { step: 'init', message: `Created ${createdFiles.length} files` });
+  const modulesInstalled: ModuleName[] = [];
+  const stackWarnings: string[] = [];
+  let moduleFilesCount = 0;
+  for (const mod of STACK_MODULES[resolvedStack]) {
+    emit(ctx, runId, 'step.progress', { step: `add.${mod}`, message: `Installing module ${mod}` });
+    const modRes = installModule(targetDir, mod, {
+      provider: args.provider,
+      theme: args.theme,
+      force: true
+    });
+    modulesInstalled.push(mod);
+    moduleFilesCount += modRes.files_written.length;
+    stackWarnings.push(...modRes.warnings);
+  }
+
+  emit(ctx, runId, 'step.done', { step: 'init', message: `Created ${createdFiles.length + moduleFilesCount} files` });
   return okEnvelope(
     {
       project: resolvedSlug,
       brand,
       template: templateName,
+      stack: resolvedStack,
+      theme: args.theme ?? 'obsidian',
+      provider: args.provider ?? 'stripe',
+      modules_installed: modulesInstalled,
       target_dir: targetDir,
-      files_created: createdFiles.length,
+      files_created: createdFiles.length + moduleFilesCount,
       indexnow_key_file: `public/${indexnowKey}.txt`,
       state_file: path.join(targetDir, '.okship', 'state.json')
     },
     {
       ...baseOpts,
+      warnings: stackWarnings,
       next: [
         { cmd: `cd "${targetDir}" && npm install`, why: 'Install project dependencies.', auto: false },
         { cmd: `okship doctor --cwd "${targetDir}" --json`, why: 'Check environment and credential status.', auto: true },
@@ -1650,10 +1698,10 @@ export async function cmdBillingSimulate(
   const url = args?.url ?? 'http://127.0.0.1:3000/api/webhooks/billing';
   const email = args?.email ?? 'founder@example.com';
 
-  if (!['stripe', 'paddle', 'creem'].includes(provider)) {
+  if (!['stripe', 'lemonsqueezy', 'paddle', 'creem'].includes(provider)) {
     return failedEnvelope('E_INPUT_INVALID_SLUG', `Unsupported billing provider "${provider}".`, {
       ...baseOpts,
-      fix: 'Use stripe, paddle, or creem.'
+      fix: 'Use stripe, lemonsqueezy, paddle, or creem.'
     });
   }
   if (!isValidHttpUrl(url)) {
@@ -1663,9 +1711,11 @@ export async function cmdBillingSimulate(
   const secretKeyName =
     provider === 'stripe'
       ? 'STRIPE_WEBHOOK_SECRET'
-      : provider === 'paddle'
-        ? 'PADDLE_WEBHOOK_SECRET'
-        : 'CREEM_WEBHOOK_SECRET';
+      : provider === 'lemonsqueezy'
+        ? 'LEMONSQUEEZY_WEBHOOK_SECRET'
+        : provider === 'paddle'
+          ? 'PADDLE_WEBHOOK_SECRET'
+          : 'CREEM_WEBHOOK_SECRET';
   const envLocal = loadEnvFile(path.join(ctx.cwd, '.env.local'));
   const secret = envLocal[secretKeyName] ?? process.env[secretKeyName];
   if (!secret) {
@@ -1717,6 +1767,35 @@ export async function cmdBillingSimulate(
         }
       };
     }
+  } else if (provider === 'lemonsqueezy') {
+    const isCancel = eventType === 'customer.subscription.deleted' || eventType === 'subscription_cancelled';
+    const isOrder = eventType === 'invoice.paid' || eventType === 'order_created';
+    payloadObj = {
+      meta: {
+        event_name: isCancel ? 'subscription_cancelled' : isOrder ? 'order_created' : 'subscription_created',
+        webhook_id: eventId,
+        custom_data: args?.userId ? { user_id: args.userId } : {}
+      },
+      data: {
+        id: isOrder ? `ord_sim_${suffix}` : subId,
+        type: isOrder ? 'orders' : 'subscriptions',
+        attributes: isOrder
+          ? {
+              customer_id: custId,
+              user_email: email,
+              total: 1900,
+              currency: 'USD',
+              status: 'paid'
+            }
+          : {
+              customer_id: custId,
+              user_email: email,
+              variant_id: 'var_sim_pro',
+              status: isCancel ? 'cancelled' : 'active',
+              renews_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString()
+            }
+      }
+    };
   } else if (provider === 'paddle') {
     payloadObj = {
       event_id: eventId,
@@ -1746,6 +1825,9 @@ export async function cmdBillingSimulate(
   if (provider === 'stripe') {
     const sig = crypto.createHmac('sha256', secret).update(`${nowSec}.${rawBody}`).digest('hex');
     headers['stripe-signature'] = `t=${nowSec},v1=${sig}`;
+  } else if (provider === 'lemonsqueezy') {
+    const sig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    headers['x-signature'] = sig;
   } else if (provider === 'paddle') {
     const sig = crypto.createHmac('sha256', secret).update(`${nowSec}:${rawBody}`).digest('hex');
     headers['paddle-signature'] = `ts=${nowSec};h1=${sig}`;

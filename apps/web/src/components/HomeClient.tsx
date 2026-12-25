@@ -175,6 +175,12 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
               $ curl -fsSL https://okship.vyrakit.com/install.sh | sh {copiedKey === 'install' ? '✓' : ''}
             </button>
             <Link
+              href="/demo"
+              className="rounded-lg bg-[#10b981] px-3.5 py-2 font-semibold text-[#052e16] transition hover:bg-[#34d399]"
+            >
+              Try Live SaaS Demo →
+            </Link>
+            <Link
               href="/audit"
               className="rounded-lg border border-[#232832] bg-[#111419] px-3 py-2 text-white transition hover:border-[#10b981]/60"
             >
@@ -209,7 +215,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
-                  <span className="ml-2">agent-session · okship v0.1.0</span>
+                  <span className="ml-2">agent-session · okship v0.4.0</span>
                 </div>
                 <span
                   className={

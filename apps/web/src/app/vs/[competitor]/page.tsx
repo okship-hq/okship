@@ -21,14 +21,18 @@ const COMPETITORS: Competitor[] = [
     summary:
       'ShipFast is a great static Next.js boilerplate for humans copying code. okship is an agent-native CLI + MCP control plane where Claude Code, Codex, and Cursor scaffold, add modules, deploy, audit, and pause only at human approval gates.',
     rows: [
-      { dim: 'Primary operator', okship: 'AI agents via CLI, MCP & SKILL.md', other: 'Human developer reading docs' },
-      { dim: 'Pricing', okship: 'Free during beta (MIT core)', other: '$199 Starter / $249 All-in / $299 Bundle' },
-      { dim: 'Architecture', okship: 'Modular okship add (ui, db, auth, billing, email, blog)', other: 'Static monolithic starter repo' },
-      { dim: 'Secret safety', okship: 'Localhost 127.0.0.1 gate → OS keychain (zero leaks)', other: 'Manual .env copy-paste' },
-      { dim: 'AI discoverability', okship: 'llms.txt, AI crawlers, JSON-LD, Accept: text/markdown', other: 'No /llms.txt or Markdown negotiation (live-tested 2026-12-24)' },
-      { dim: 'Live okship audit score', okship: '100/100 (Grade A · 23/23 checks)', other: '77/100 (Grade C · 18/23 checks)' },
-      { dim: 'Launch verification', okship: '100-pt deterministic audit + --fix + README badge', other: 'None built in' },
-      { dim: 'MCP Registry / Skills', okship: 'io.github.okship-hq/okship + npx skills add okship-hq/okship', other: 'Not published' }
+      { dim: 'Primary operator', okship: 'AI agents via CLI, MCP & SKILL.md (or humans via 1-command --stack)', other: 'Human developer manually cloning & editing docs' },
+      { dim: 'Pricing', okship: 'Free during beta (MIT open source)', other: '$199 Starter / $249 All-in / $299 Bundle' },
+      { dim: '1-Command Full Stack', okship: 'okship init my-app --stack ai-saas (9 modules wired in seconds)', other: 'Static monolithic starter repo (manual delete/edit)' },
+      { dim: 'Auth', okship: 'Better Auth: Email/Password + Magic Links + GitHub/Google OAuth + AccountMenu', other: 'NextAuth / Supabase Auth (manual DB setup)' },
+      { dim: 'Billing & MoR', okship: '4 providers: Stripe, Lemon Squeezy, Paddle & Creem (subs + one-time + HMAC simulator)', other: 'Stripe or Lemon Squeezy' },
+      { dim: 'AI SaaS Ready', okship: 'Atomic Postgres Credits ledger + OpenRouter/OpenAI streaming + 402 paywall', other: 'Not included' },
+      { dim: 'Founder Admin Panel', okship: 'Built-in /admin KPIs, orders, bonus credit grants & CSV leads export', other: 'Not included' },
+      { dim: 'Blog & SEO Engine', okship: 'Markdown frontmatter blog + RSS 2.0 + per-post PNG OG cards + centralized config.ts & seo.ts', other: 'Static blog + config.js SEO helper' },
+      { dim: 'Themes & UI Kit', okship: '3 themes (Obsidian, Alabaster, Terminal) + Interactive Live Demo (/demo) + Modal/Toast/Tabs', other: 'DaisyUI themes' },
+      { dim: 'Infra Automation & Secret Safety', okship: 'okship db setup (Neon) + billing setup (Stripe) + localhost 127.0.0.1 keychain gate', other: 'Manual .env copy-paste' },
+      { dim: 'AI Discoverability & Audit', okship: '100/100 (Grade A · 23/23): llms.txt, AI crawlers, JSON-LD, Markdown negotiation, --fix', other: '77/100 (Grade C · 18/23, live-tested 2026-12-24; no llms.txt or /refund)' },
+      { dim: 'MCP Registry / Agent Skills', okship: 'io.github.okship-hq/okship (5 remote tools + 11 local) + npx skills add okship-hq/okship', other: 'Not published' }
     ],
     notes: [
       'Live audit via https://okship.vyrakit.com/mcp on 2026-12-24: shipfa.st scored 77/100 (Grade C, 18/23) — failing sec.headers (0/3), ai.llms_txt (404), ai.markdown_negotiation (returned text/html), comp.refund (404), and perf.html_size (209.7 KB). okship.vyrakit.com scored 100/100 (Grade A, 23/23).',

@@ -99,8 +99,9 @@ okship plan --json
 5. Run \`okship audit --url <live_url> --min-score 90 --json\` before declaring launch complete.
 
 ## Standard Commands
-- \`okship init <slug> --json\` — scaffold audit-ready Next.js app
-- \`okship add ui|db|auth|billing|email|blog --json\` — modular SaaS blocks (all free during beta; \`--provider stripe|paddle|creem\` for billing)
+- \`okship init <slug> --stack ai-saas --theme obsidian --provider stripe --json\` — 1-command full 9-module AI SaaS (or \`--stack minimal|saas\`)
+- \`okship add ui|db|auth|billing|email|blog|credits|ai|admin --json\` — modular SaaS blocks (all free during beta; \`--provider stripe|lemonsqueezy|paddle|creem\`, \`--theme obsidian|alabaster|terminal\`)
+- \`okship db setup --json\` / \`okship billing setup --json\` / \`okship billing simulate --json\` — Neon Postgres, Stripe product/price/webhook, and local HMAC simulator
 - \`okship audit --fix --json\` — auto-create missing SEO, AI-discovery, and compliance files
 
 ## MCP
@@ -150,12 +151,12 @@ Ship my app; only stop and give me the approval URL verbatim when human authoriz
 ## Install
 \`\`\`bash
 curl -fsSL https://okship.vyrakit.com/install.sh | sh
-# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.3.0/okship-0.3.0.tgz
+# or: npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz
 \`\`\`
 
 ## Step-by-step
-1. \`okship init my-app --brand "My App" --domain "app.example.com" --json\`
-2. \`okship add ui|db|auth|billing|email|blog --json\` (all free during beta)
+1. \`okship init my-app --brand "My App" --domain "app.example.com" --stack ai-saas --theme terminal --provider lemonsqueezy --json\` (or \`--stack minimal|saas\`)
+2. Or compose modules individually: \`okship add ui|db|auth|billing|email|blog|credits|ai|admin --json\` (all free during beta)
 3. \`okship doctor --json\`
 4. \`okship connect vercel --json\` — opens a localhost gate on \`127.0.0.1\`. Paste your scoped token directly into the browser form; it goes into your OS keychain and never enters AI chat.
 5. \`okship deploy --prod --json\` — pauses at a human confirm gate on the first production deploy.
@@ -182,7 +183,7 @@ Every CLI command (\`--json\`), MCP tool (\`structuredContent\`), and HTTP endpo
   "next": [{ "cmd": "okship audit --json", "why": "Verify launch readiness", "auto": true }],
   "warnings": [],
   "error": null,
-  "meta": { "duration_ms": 120, "cli_version": "0.3.0", "dry_run": false }
+  "meta": { "duration_ms": 120, "cli_version": "0.4.0", "dry_run": false }
 }
 \`\`\`
 

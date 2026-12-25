@@ -65,12 +65,15 @@ export function createLocalMcpServer(baseCtx?: Partial<EngineContext>): McpServe
     'okship_init',
     {
       title: 'Initialize okship project',
-      description: 'Scaffold a new audit-ready project with AGENTS.md, SKILL.md, llms.txt, legal pages, and .okship/state.json.',
+      description: 'Scaffold a new audit-ready project (optionally with --stack saas or ai-saas) including AGENTS.md, SKILL.md, llms.txt, legal pages, and .okship/state.json.',
       inputSchema: {
         slug: z.string(),
         brand: z.string().optional(),
         domain: z.string().optional(),
         template: z.string().optional(),
+        stack: z.enum(['minimal', 'saas', 'ai-saas']).optional(),
+        theme: z.enum(['obsidian', 'alabaster', 'terminal']).optional(),
+        provider: z.enum(['stripe', 'lemonsqueezy', 'paddle', 'creem']).optional(),
         cwd: z.string().optional(),
         dry_run: z.boolean().optional()
       },
@@ -81,7 +84,10 @@ export function createLocalMcpServer(baseCtx?: Partial<EngineContext>): McpServe
         slug: args.slug,
         brand: args.brand,
         domain: args.domain,
-        template: args.template
+        template: args.template,
+        stack: args.stack,
+        theme: args.theme,
+        provider: args.provider
       });
       return formatToolResult(envelope);
     }
@@ -91,10 +97,12 @@ export function createLocalMcpServer(baseCtx?: Partial<EngineContext>): McpServe
     'okship_add',
     {
       title: 'Add modular SaaS capability',
-      description: 'Idempotently add ui, db (Neon+Drizzle), auth (Better Auth), billing (Stripe/Paddle/Creem), email (Resend), or blog (SEO+JSON-LD). Free during beta.',
+      description: 'Idempotently add ui, db (Neon+Drizzle), auth (Better Auth + Magic Links), billing (Stripe/Lemon Squeezy/Paddle/Creem), email (Resend), blog (Markdown+RSS+OG), credits, ai (streaming), or admin. Free during beta.',
       inputSchema: {
-        module: z.enum(['ui', 'db', 'auth', 'billing', 'email', 'blog']),
-        provider: z.enum(['stripe', 'paddle', 'creem']).optional(),
+        module: z.enum(['ui', 'db', 'auth', 'billing', 'email', 'blog', 'credits', 'ai', 'admin']),
+        provider: z.enum(['stripe', 'lemonsqueezy', 'paddle', 'creem']).optional(),
+        theme: z.enum(['obsidian', 'alabaster', 'terminal']).optional(),
+        force: z.boolean().optional(),
         cwd: z.string().optional(),
         dry_run: z.boolean().optional()
       },
@@ -103,7 +111,9 @@ export function createLocalMcpServer(baseCtx?: Partial<EngineContext>): McpServe
     async (args) => {
       const { envelope } = await cmdAdd(makeCtx(args.cwd, args.dry_run), {
         module: args.module,
-        provider: args.provider
+        provider: args.provider,
+        theme: args.theme,
+        force: args.force
       });
       return formatToolResult(envelope);
     }
@@ -144,9 +154,9 @@ export function createLocalMcpServer(baseCtx?: Partial<EngineContext>): McpServe
     'okship_connect',
     {
       title: 'Connect provider via human gate',
-      description: 'Open a localhost ephemeral form so the human can connect github, vercel, or cloudflare without pasting tokens into chat.',
+      description: 'Open a localhost ephemeral form so the human can connect github, vercel, cloudflare, stripe, or neon without pasting tokens into chat.',
       inputSchema: {
-        provider: z.enum(['github', 'vercel', 'cloudflare']),
+        provider: z.enum(['github', 'vercel', 'cloudflare', 'stripe', 'neon']),
         cwd: z.string().optional(),
         dry_run: z.boolean().optional()
       },

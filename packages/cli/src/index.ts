@@ -168,6 +168,9 @@ program
   .option('--template <name>', 'Starter template (default: next-saas)', 'next-saas')
   .option('--brand <name>', 'Human-readable brand name')
   .option('--domain <domain>', 'Intended production domain')
+  .option('--stack <preset>', 'Preset stack: minimal | saas | ai-saas', 'minimal')
+  .option('--theme <name>', 'UI theme when using --stack: obsidian | alabaster | terminal', 'obsidian')
+  .option('--provider <name>', 'Billing provider when using --stack: stripe | lemonsqueezy | paddle | creem', 'stripe')
   .option('--adopt', 'Adopt an existing project without overwriting source files')
   .action(async (slug, cmdOpts) => {
     const opts = g();
@@ -176,9 +179,9 @@ program
 
 program
   .command('add <module>')
-  .description('Add modular SaaS capability (ui, db, auth, billing, email, blog). Free during beta.')
-  .option('--provider <name>', 'For billing: stripe | paddle | creem', 'stripe')
-  .option('--theme <name>', 'For ui: obsidian | alabaster', 'obsidian')
+  .description('Add modular SaaS capability (ui, db, auth, billing, email, blog, credits, ai, admin). Free during beta.')
+  .option('--provider <name>', 'For billing: stripe | lemonsqueezy | paddle | creem', 'stripe')
+  .option('--theme <name>', 'For ui: obsidian | alabaster | terminal', 'obsidian')
   .option('--force', 'Overwrite conflicting user files instead of creating .okship sidecar files')
   .action(async (mod, cmdOpts) => {
     const opts = g();
@@ -369,7 +372,7 @@ billingCmd
   .option('--url <url>', 'Target webhook URL', 'http://127.0.0.1:3000/api/webhooks/billing')
   .option('--email <email>', 'Simulated customer email', 'founder@example.com')
   .option('--user-id <id>', 'Optional userId metadata')
-  .option('--provider <name>', 'stripe | paddle | creem', 'stripe')
+  .option('--provider <name>', 'stripe | lemonsqueezy | paddle | creem', 'stripe')
   .action(async (cmdOpts) => {
     const opts = g();
     await finish(

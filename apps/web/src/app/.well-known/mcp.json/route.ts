@@ -4,13 +4,13 @@ export function GET() {
   return NextResponse.json(
     {
       name: 'io.github.okship-hq/okship',
-      version: '0.1.0',
+      version: '0.4.0',
       description: 'Agent-native SaaS launch control plane.',
       registry_manifest: 'https://github.com/okship-hq/okship/blob/main/server.json',
       local: {
         transport: 'stdio',
         install: 'curl -fsSL https://okship.vyrakit.com/install.sh | sh',
-        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.3.0/okship-0.3.0.tgz',
+        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz',
         command: 'okship',
         args: ['mcp']
       },

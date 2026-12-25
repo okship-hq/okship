@@ -7,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
   return [
     { url: `${base}/`, lastModified: now, priority: 1 },
+    { url: `${base}/demo`, lastModified: now, priority: 0.9 },
     { url: `${base}/docs`, lastModified: now, priority: 0.9 },
     { url: `${base}/audit`, lastModified: now, priority: 0.9 },
     { url: `${base}/pricing`, lastModified: now, priority: 0.8 },

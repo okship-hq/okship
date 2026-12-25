@@ -237,25 +237,28 @@ export type CommandSpec = z.infer<typeof CommandSpecSchema>;
 export const COMMAND_SPECS: readonly CommandSpec[] = [
   {
     name: 'init',
-    summary: 'Scaffold a new audit-ready project with AGENTS.md, SKILL.md, llms.txt, legal stubs, and .okship/state.json.',
+    summary: 'Scaffold a new audit-ready project (minimal, full saas, or ai-saas stack) with AGENTS.md, SKILL.md, llms.txt, legal stubs, and .okship/state.json.',
     mutates_remote: false,
     possible_gates: ['input'],
     args: [{ name: 'slug', description: 'Project directory slug (lowercase alphanumeric and hyphens).', required: true }],
     flags: [
       { flag: '--template <name>', description: 'Starter template name (default: next-saas).' },
       { flag: '--brand <name>', description: 'Human-readable brand name.' },
-      { flag: '--domain <domain>', description: 'Intended production domain.' }
+      { flag: '--domain <domain>', description: 'Intended production domain.' },
+      { flag: '--stack <preset>', description: 'Preset stack: minimal | saas | ai-saas (default: minimal).' },
+      { flag: '--theme <name>', description: 'UI theme: obsidian | alabaster | terminal (default: obsidian).' },
+      { flag: '--provider <name>', description: 'Billing provider: stripe | lemonsqueezy | paddle | creem (default: stripe).' }
     ]
   },
   {
     name: 'add',
-    summary: 'Add modular SaaS capabilities (ui, db, auth, billing, email, blog) idempotently to the current project. Free during beta.',
+    summary: 'Add modular SaaS capabilities (ui, db, auth, billing, email, blog, credits, ai, admin) idempotently to the current project. Free during beta.',
     mutates_remote: false,
     possible_gates: ['input'],
-    args: [{ name: 'module', description: 'Module name: ui | db | auth | billing | email | blog.', required: true }],
+    args: [{ name: 'module', description: 'Module name: ui | db | auth | billing | email | blog | credits | ai | admin.', required: true }],
     flags: [
-      { flag: '--provider <name>', description: 'For billing: stripe | paddle | creem (default: stripe).' },
-      { flag: '--theme <name>', description: 'For ui: obsidian | alabaster (default: obsidian).' },
+      { flag: '--provider <name>', description: 'For billing: stripe | lemonsqueezy | paddle | creem (default: stripe).' },
+      { flag: '--theme <name>', description: 'For ui: obsidian | alabaster | terminal (default: obsidian).' },
       { flag: '--force', description: 'Overwrite conflicting user files instead of creating .okship sidecar files.' }
     ]
   },
@@ -403,16 +406,16 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   },
   {
     name: 'billing simulate',
-    summary: 'Sign and POST a realistic HMAC-SHA256 webhook event (Stripe, Paddle, or Creem) to test your local or staging webhook route.',
+    summary: 'Sign and POST a realistic HMAC-SHA256 webhook event (Stripe, Lemon Squeezy, Paddle, or Creem) to test your local or staging webhook route.',
     mutates_remote: false,
     possible_gates: [],
     args: [],
     flags: [
-      { flag: '--event <type>', description: 'checkout.session.completed | customer.subscription.deleted | invoice.paid' },
+      { flag: '--event <type>', description: 'checkout.session.completed | customer.subscription.deleted | invoice.paid | subscription_created | order_created' },
       { flag: '--url <url>', description: 'Webhook URL (default: http://127.0.0.1:3000/api/webhooks/billing).' },
       { flag: '--email <email>', description: 'Simulated customer email.' },
       { flag: '--user-id <id>', description: 'Optional user ID metadata.' },
-      { flag: '--provider <name>', description: 'stripe | paddle | creem (default: stripe).' }
+      { flag: '--provider <name>', description: 'stripe | lemonsqueezy | paddle | creem (default: stripe).' }
     ]
   },
   {

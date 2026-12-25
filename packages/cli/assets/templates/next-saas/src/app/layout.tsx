@@ -1,32 +1,10 @@
-import type { Metadata } from 'next';
 import './globals.css';
+import { buildSoftwareJsonLd, getSEOTags } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  metadataBase: new URL('https://{{domain}}'),
-  title: '{{brand}} — Fast, Verified SaaS',
-  description: '{{brand}} helps teams move faster with reliable, AI-discoverable software.',
-  alternates: { canonical: 'https://{{domain}}/' },
-  openGraph: {
-    title: '{{brand}}',
-    description: '{{brand}} helps teams move faster with reliable, AI-discoverable software.',
-    url: 'https://{{domain}}',
-    type: 'website'
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: '{{brand}}',
-    description: '{{brand}} helps teams move faster with reliable, AI-discoverable software.'
-  }
-};
+export const metadata = getSEOTags();
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
-    name: '{{brand}}',
-    url: 'https://{{domain}}',
-    applicationCategory: 'WebApplication'
-  };
+  const jsonLd = buildSoftwareJsonLd();
   return (
     <html lang="en">
       <body className="min-h-screen bg-[#0b0d10] text-[#f4f4f5]">

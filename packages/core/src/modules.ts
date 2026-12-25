@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readState, writeState } from './state.js';
+import { buildAdvancedModuleFiles } from './modules-advanced.js';
 
-export type ModuleName = 'ui' | 'db' | 'auth' | 'billing' | 'email' | 'blog';
-export type BillingProvider = 'stripe' | 'paddle' | 'creem';
-export type UiTheme = 'obsidian' | 'alabaster';
+export type ModuleName = 'ui' | 'db' | 'auth' | 'billing' | 'email' | 'blog' | 'credits' | 'ai' | 'admin';
+export type BillingProvider = 'stripe' | 'lemonsqueezy' | 'paddle' | 'creem';
+export type UiTheme = 'obsidian' | 'alabaster' | 'terminal';
 
 export const AVAILABLE_MODULES: readonly ModuleName[] = [
   'ui',
@@ -13,7 +14,10 @@ export const AVAILABLE_MODULES: readonly ModuleName[] = [
   'auth',
   'billing',
   'email',
-  'blog'
+  'blog',
+  'credits',
+  'ai',
+  'admin'
 ];
 
 export interface ModuleResult {
@@ -221,8 +225,15 @@ export function installModule(
   const hasBilling = Boolean(
     state?.steps['add.billing'] === 'done' || fs.existsSync(path.join(cwd, joinPosix(srcPrefix, 'lib/billing.ts')))
   );
+  const hasCredits = Boolean(
+    state?.steps['add.credits'] === 'done' || fs.existsSync(path.join(cwd, joinPosix(srcPrefix, 'lib/credits.ts')))
+  );
+  const hasEmail = Boolean(
+    state?.steps['add.email'] === 'done' || fs.existsSync(path.join(cwd, joinPosix(srcPrefix, 'lib/email.ts')))
+  );
+  const rawTheme = opts?.theme?.toLowerCase();
   const resolvedTheme: UiTheme =
-    opts?.theme && opts.theme.toLowerCase() === 'alabaster' ? 'alabaster' : 'obsidian';
+    rawTheme === 'alabaster' ? 'alabaster' : rawTheme === 'terminal' ? 'terminal' : 'obsidian';
 
   const written: string[] = [];
   const conflicts: string[] = [];
@@ -240,6 +251,69 @@ export function installModule(
 
   switch (moduleName) {
     case 'ui': {
+      theme = resolvedTheme;
+      const isLight = theme === 'alabaster';
+      const isTerminal = theme === 'terminal';
+      const t = isLight
+        ? {
+            page: 'min-h-screen bg-[#fafafa] text-[#0f172a]',
+            header: 'border-b border-[#e2e8f0] bg-white/80 backdrop-blur',
+            footer: 'border-t border-[#e2e8f0] bg-white',
+            card: 'rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-sm',
+            cardHi: 'rounded-2xl border-2 border-[#059669] bg-white p-6 shadow-md',
+            heading: 'text-[#0f172a]',
+            muted: 'text-[#475569]',
+            subtle: 'text-[#64748b]',
+            accentText: 'text-[#059669]',
+            accentBtn: 'rounded-xl bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60',
+            ghostBtn: 'rounded-xl border border-[#cbd5e1] bg-white px-5 py-2.5 text-sm font-semibold text-[#0f172a] hover:border-[#059669]',
+            pill: 'rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-xs font-medium text-[#047857]',
+            surface: 'rounded-2xl border border-[#e2e8f0] bg-white p-8 shadow-sm',
+            input: 'flex-1 rounded-xl border border-[#cbd5e1] bg-white px-4 py-2.5 text-sm text-[#0f172a] placeholder-[#94a3b8] focus:border-[#059669] focus:outline-none',
+            toggleWrap: 'inline-flex rounded-xl border border-[#e2e8f0] bg-white p-1 text-xs shadow-sm',
+            toggleOn: 'rounded-lg bg-[#059669] px-3 py-1.5 font-semibold text-white',
+            toggleOff: 'rounded-lg px-3 py-1.5 text-[#475569] hover:text-[#0f172a]'
+          }
+        : isTerminal
+          ? {
+              page: 'min-h-screen bg-[#070b08] text-[#e4f5ea]',
+              header: 'border-b border-[#1c2b21] bg-[#070b08]/90 backdrop-blur',
+              footer: 'border-t border-[#1c2b21] bg-[#070b08]',
+              card: 'rounded-xl border border-[#1c2b21] bg-[#0c140f] p-6',
+              cardHi: 'rounded-xl border border-[#10b981] bg-[#0d1812] p-6 shadow-[0_0_24px_rgba(16,185,129,0.12)]',
+              heading: 'font-mono text-[#ecfdf5]',
+              muted: 'text-[#8da898]',
+              subtle: 'font-mono text-[#5b7a68]',
+              accentText: 'font-mono text-[#34d399]',
+              accentBtn: 'rounded-lg bg-[#10b981] px-5 py-2.5 font-mono text-sm font-semibold text-[#041d11] hover:bg-[#34d399] disabled:opacity-60',
+              ghostBtn: 'rounded-lg border border-[#24392c] bg-[#0c140f] px-5 py-2.5 font-mono text-sm font-semibold text-[#d1fae5] hover:border-[#f59e0b] hover:text-[#fcd34d]',
+              pill: 'rounded-md border border-[#1c3828] bg-[#0d1f15] px-2.5 py-0.5 font-mono text-xs font-medium text-[#34d399]',
+              surface: 'rounded-xl border border-[#1c2b21] bg-[#0c140f] p-8',
+              input: 'flex-1 rounded-lg border border-[#1c2b21] bg-[#070b08] px-4 py-2.5 font-mono text-sm text-[#ecfdf5] placeholder-[#5b7a68] focus:border-[#10b981] focus:outline-none',
+              toggleWrap: 'inline-flex rounded-lg border border-[#1c2b21] bg-[#0c140f] p-1 font-mono text-xs',
+              toggleOn: 'rounded-md bg-[#10b981] px-3 py-1.5 font-semibold text-[#041d11]',
+              toggleOff: 'rounded-md px-3 py-1.5 text-[#8da898] hover:text-[#ecfdf5]'
+            }
+          : {
+              page: 'min-h-screen bg-[#0b0d10] text-[#f4f4f5]',
+              header: 'border-b border-[#232832] bg-[#0b0d10]/85 backdrop-blur',
+              footer: 'border-t border-[#1d222c] bg-[#0b0d10]',
+              card: 'rounded-2xl border border-[#232832] bg-[#111419] p-6',
+              cardHi: 'rounded-2xl border border-[#10b981]/50 bg-[#111419] p-6',
+              heading: 'text-white',
+              muted: 'text-[#98a1b0]',
+              subtle: 'text-[#667085]',
+              accentText: 'text-[#6ee7b7]',
+              accentBtn: 'rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60',
+              ghostBtn: 'rounded-xl border border-[#232832] px-5 py-2.5 text-sm font-semibold text-white hover:border-[#10b981]',
+              pill: 'rounded-full bg-[#10b981]/15 px-2.5 py-0.5 text-xs font-medium text-[#6ee7b7]',
+              surface: 'rounded-2xl border border-[#232832] bg-[#111419] p-8',
+              input: 'flex-1 rounded-xl border border-[#232832] bg-[#111419] px-4 py-2.5 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none',
+              toggleWrap: 'inline-flex rounded-xl border border-[#232832] bg-[#111419] p-1 text-xs',
+              toggleOn: 'rounded-lg bg-[#10b981] px-3 py-1.5 font-semibold text-[#052e16]',
+              toggleOff: 'rounded-lg px-3 py-1.5 text-[#98a1b0] hover:text-white'
+            };
+
       files.push({
         rel: joinPosix(srcPrefix, 'components/CheckoutButton.tsx'),
         content: `'use client';
@@ -250,10 +324,12 @@ import { useRouter } from 'next/navigation';
 export function CheckoutButton({
   label = 'Upgrade to Pro',
   priceId,
+  mode = 'subscription',
   className
 }: {
   label?: string;
   priceId?: string;
+  mode?: 'subscription' | 'payment';
   className?: string;
 }) {
   const router = useRouter();
@@ -267,7 +343,7 @@ export function CheckoutButton({
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ priceId })
+        body: JSON.stringify({ priceId, mode })
       });
       if (res.status === 401) {
         router.push('/login?next=/pricing');
@@ -298,7 +374,7 @@ export function CheckoutButton({
         onClick={onClick}
         className={
           className ??
-          'mt-6 inline-block rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60'
+          'mt-6 inline-block ${t.accentBtn}'
         }
       >
         {busy ? 'Redirecting…' : label}
@@ -354,21 +430,217 @@ export function LeadCaptureForm({ source = 'landing' }: { source?: string }) {
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         placeholder="you@company.com"
-        className="flex-1 rounded-xl border border-[#232832] bg-[#111419] px-4 py-2.5 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
+        className="${t.input}"
       />
       <button
         type="submit"
         disabled={status === 'busy'}
-        className="rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60"
+        className="${t.accentBtn}"
       >
         {status === 'busy' ? 'Joining…' : 'Join Early Access'}
       </button>
       {message && (
-        <p className={\`w-full text-xs sm:col-span-2 \${status === 'err' ? 'text-[#fca5a5]' : 'text-[#6ee7b7]'}\`}>
+        <p className={\`w-full text-xs sm:col-span-2 \${status === 'err' ? 'text-[#fca5a5]' : '${isLight ? 'text-[#047857]' : 'text-[#6ee7b7]'}'}\`}>
           {message}
         </p>
       )}
     </form>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/ui/Modal.tsx'),
+        content: `'use client';
+
+import { useEffect, type ReactNode } from 'react';
+
+export function Modal({
+  open,
+  title,
+  onClose,
+  children
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md ${t.surface} p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <h3 className="text-base font-semibold ${t.heading}">{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="text-sm ${t.muted} hover:opacity-80"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="mt-4 text-sm ${t.muted}">{children}</div>
+      </div>
+    </div>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/ui/Toast.tsx'),
+        content: `'use client';
+
+import { useEffect } from 'react';
+
+export function Toast({
+  message,
+  tone = 'success',
+  onDismiss
+}: {
+  message: string | null;
+  tone?: 'success' | 'error' | 'info';
+  onDismiss: () => void;
+}) {
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(onDismiss, 4000);
+    return () => clearTimeout(timer);
+  }, [message, onDismiss]);
+
+  if (!message) return null;
+
+  const toneCls =
+    tone === 'error'
+      ? 'border-red-500/40 bg-red-950/90 text-red-200'
+      : tone === 'info'
+        ? 'border-[#232832] bg-[#111419] text-white'
+        : 'border-[#10b981]/50 bg-[#052e16] text-[#d1fae5]';
+
+  return (
+    <div
+      role="status"
+      className={\`fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg \${toneCls}\`}
+    >
+      <span>{message}</span>
+      <button type="button" onClick={onDismiss} className="opacity-70 hover:opacity-100">
+        ✕
+      </button>
+    </div>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/ui/FeaturesTabs.tsx'),
+        content: `'use client';
+
+import { useState } from 'react';
+
+const TABS = [
+  {
+    id: 'auth',
+    label: 'Auth & Magic Links',
+    headline: 'Passwordless, email, and OAuth on day one',
+    summary: 'Better Auth 4-table Postgres schema with Email/Password, Magic Link sign-in, GitHub & Google OAuth, and protected workspace routes.',
+    bullets: [
+      'Zero vendor lock-in — users & sessions live in your Postgres database',
+      'Magic Link sends via Resend in prod and logs locally in dev',
+      'Pre-wired AccountMenu and Production Readiness Checklist'
+    ]
+  },
+  {
+    id: 'billing',
+    label: 'Billing & MoR',
+    headline: '4 global providers + subscriptions & one-time passes',
+    summary: 'Switch between Stripe, Lemon Squeezy, Paddle, or Creem with HMAC-SHA256 verified webhooks, idempotent Postgres sync, and billing portal.',
+    bullets: [
+      'Both recurring subscriptions and one-time lifetime/credit packs',
+      'Replay-safe webhook_events table prevents duplicate grants',
+      'Local CLI webhook simulator tests your endpoint before deploy'
+    ]
+  },
+  {
+    id: 'ai',
+    label: 'AI Credits & Streaming',
+    headline: 'Monetize LLM workflows with atomic credit metering',
+    summary: 'Ship OpenRouter or OpenAI streaming endpoints backed by atomic SQL credit decrements that prevent race-condition double spends.',
+    bullets: [
+      '25 free starter credits per user with full transaction ledger',
+      'HTTP 402 paywall trigger when a user runs out of credits',
+      'Built-in Founder Admin to inspect revenue, leads, and grant credits'
+    ]
+  },
+  {
+    id: 'discovery',
+    label: 'SEO & AI Discovery',
+    headline: 'Built to rank in Google, ChatGPT, Claude, and Perplexity',
+    summary: 'Centralized SEO tags, Markdown blog with RSS and per-post OG images, llms.txt, AI crawler rules, and Accept: text/markdown negotiation.',
+    bullets: [
+      '100/100 deterministic launch audit before every release',
+      'Zero-config Markdown blog + RSS 2.0 feed + dynamic PNG OG cards',
+      'Compliance-ready Privacy, Terms, and Refund pages for MoR approval'
+    ]
+  }
+] as const;
+
+export function FeaturesTabs() {
+  const [activeId, setActiveId] = useState<(typeof TABS)[number]['id']>('auth');
+  const active = TABS.find((tab) => tab.id === activeId) ?? TABS[0];
+
+  return (
+    <section className="mx-auto max-w-5xl px-6 py-14">
+      <div className="text-center">
+        <span className="${t.pill}">Everything Wired</span>
+        <h2 className="mt-3 text-2xl font-semibold ${t.heading} sm:text-3xl">
+          Inspect the full production stack
+        </h2>
+      </div>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveId(tab.id)}
+            className={activeId === tab.id ? '${t.toggleOn}' : '${t.toggleOff} border border-transparent'}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-6 ${t.surface}">
+        <h3 className="text-xl font-semibold ${t.heading}">{active.headline}</h3>
+        <p className="mt-2 text-sm leading-relaxed ${t.muted}">{active.summary}</p>
+        <ul className="mt-4 grid gap-2.5 text-sm ${t.muted} sm:grid-cols-3">
+          {active.bullets.map((b) => (
+            <li key={b} className="${t.card} p-4 text-xs leading-relaxed">
+              <span className="mr-1.5 font-bold ${t.accentText}">✓</span>
+              {b}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
   );
 }
 `
@@ -398,43 +670,6 @@ ${leadsDbSave}  return NextResponse.json({
 }
 `
       });
-      theme = resolvedTheme;
-      const isLight = theme === 'alabaster';
-      const t = isLight
-        ? {
-            page: 'min-h-screen bg-[#fafafa] text-[#0f172a]',
-            header: 'border-b border-[#e2e8f0] bg-white/80 backdrop-blur',
-            footer: 'border-t border-[#e2e8f0] bg-white',
-            card: 'rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-sm',
-            cardHi: 'rounded-2xl border-2 border-[#059669] bg-white p-6 shadow-md',
-            heading: 'text-[#0f172a]',
-            muted: 'text-[#475569]',
-            subtle: 'text-[#64748b]',
-            accentBtn: 'rounded-xl bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60',
-            ghostBtn: 'rounded-xl border border-[#cbd5e1] bg-white px-5 py-2.5 text-sm font-semibold text-[#0f172a] hover:border-[#059669]',
-            pill: 'rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-xs font-medium text-[#047857]',
-            surface: 'rounded-2xl border border-[#e2e8f0] bg-white p-8 shadow-sm',
-            toggleWrap: 'inline-flex rounded-xl border border-[#e2e8f0] bg-white p-1 text-xs shadow-sm',
-            toggleOn: 'rounded-lg bg-[#059669] px-3 py-1.5 font-semibold text-white',
-            toggleOff: 'rounded-lg px-3 py-1.5 text-[#475569] hover:text-[#0f172a]'
-          }
-        : {
-            page: 'min-h-screen bg-[#0b0d10] text-[#f4f4f5]',
-            header: 'border-b border-[#232832] bg-[#0b0d10]/85 backdrop-blur',
-            footer: 'border-t border-[#1d222c] bg-[#0b0d10]',
-            card: 'rounded-2xl border border-[#232832] bg-[#111419] p-6',
-            cardHi: 'rounded-2xl border border-[#10b981]/50 bg-[#111419] p-6',
-            heading: 'text-white',
-            muted: 'text-[#98a1b0]',
-            subtle: 'text-[#667085]',
-            accentBtn: 'rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60',
-            ghostBtn: 'rounded-xl border border-[#232832] px-5 py-2.5 text-sm font-semibold text-white hover:border-[#10b981]',
-            pill: 'rounded-full bg-[#10b981]/15 px-2.5 py-0.5 text-xs font-medium text-[#6ee7b7]',
-            surface: 'rounded-2xl border border-[#232832] bg-[#111419] p-8',
-            toggleWrap: 'inline-flex rounded-xl border border-[#232832] bg-[#111419] p-1 text-xs',
-            toggleOn: 'rounded-lg bg-[#10b981] px-3 py-1.5 font-semibold text-[#052e16]',
-            toggleOff: 'rounded-lg px-3 py-1.5 text-[#98a1b0] hover:text-white'
-          };
       files.push({
         rel: joinPosix(srcPrefix, 'components/LandingSections.tsx'),
         content: `'use client';
@@ -445,7 +680,7 @@ import { CheckoutButton } from '@/components/CheckoutButton';
 import { LeadCaptureForm } from '@/components/LeadCaptureForm';
 
 export function SocialProofBar() {
-  const badges = ['Next.js 16', 'Drizzle + Neon Postgres', 'Better Auth', 'HMAC Billing Webhooks', 'llms.txt Ready'];
+  const badges = ['Next.js 16', 'Drizzle + Neon Postgres', 'Better Auth + Magic Links', '4 Billing Providers', 'AI Credits + Streaming', 'llms.txt Ready'];
   return (
     <section className="mx-auto max-w-5xl px-6 py-6">
       <div className="flex flex-wrap items-center justify-center gap-3 text-xs ${t.subtle}">
@@ -467,17 +702,17 @@ export function ProblemSolutionSection() {
         <div className="text-xs font-semibold uppercase tracking-wider ${t.subtle}">The Old Way</div>
         <h3 className="mt-2 text-lg font-semibold ${t.heading}">Days of boilerplate glue</h3>
         <ul className="mt-3 space-y-2 text-sm ${t.muted}">
-          <li>• Hand-wiring auth tables, OAuth callbacks, and sign-out flows</li>
-          <li>• Debugging webhook signatures and duplicate subscription rows</li>
-          <li>• Shipping without llms.txt, security headers, or refund policies</li>
+          <li>• Hand-wiring auth tables, magic links, and OAuth callbacks</li>
+          <li>• Debugging webhook signatures, credit race conditions, and duplicate rows</li>
+          <li>• Shipping without llms.txt, RSS/OG cards, security headers, or refund policies</li>
         </ul>
       </div>
       <div className="${t.cardHi}">
-        <div className="text-xs font-semibold uppercase tracking-wider ${isLight ? 'text-[#059669]' : 'text-[#6ee7b7]'}">With ${brand}</div>
-        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Launch-ready in one afternoon</h3>
+        <div className="text-xs font-semibold uppercase tracking-wider ${t.accentText}">With ${brand}</div>
+        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Launch-ready in one command</h3>
         <ul className="mt-3 space-y-2 text-sm ${t.muted}">
-          <li>• Canonical Postgres schema + Email/OAuth sign-in out of the box</li>
-          <li>• Verified webhooks, idempotent billing sync, and customer portal</li>
+          <li>• Canonical Postgres schema + Email, Magic Link &amp; OAuth sign-in</li>
+          <li>• Verified webhooks, atomic AI credits ledger, and Founder Admin</li>
           <li>• Audited for SEO, AI crawlers, Markdown negotiation, and MoR review</li>
         </ul>
       </div>
@@ -487,9 +722,9 @@ export function ProblemSolutionSection() {
 
 export function FeaturesGrid() {
   const items = [
-    { title: 'Auth & Postgres wired', desc: 'Better Auth 4-table schema, email + OAuth login, and Drizzle Postgres ready on day one.' },
-    { title: 'Real billing loop', desc: 'Checkout, HMAC-verified webhooks, subscription sync, and self-serve billing portal.' },
-    { title: 'AI-discoverable & compliant', desc: 'Includes llms.txt, JSON-LD, Markdown negotiation, plus Privacy, Terms, and Refund pages.' }
+    { title: 'Auth & Postgres wired', desc: 'Better Auth 4-table schema, magic links, email + OAuth login, and Drizzle Postgres ready on day one.' },
+    { title: 'Real billing & AI credits', desc: 'Subscriptions, one-time lifetime passes, HMAC-verified webhooks, atomic credit ledger, and streaming AI.' },
+    { title: 'AI-discoverable & compliant', desc: 'Includes Markdown blog, RSS, per-post OG images, llms.txt, JSON-LD, plus Privacy, Terms, and Refund pages.' }
   ];
   return (
     <section className="mx-auto grid max-w-5xl gap-4 px-6 py-14 md:grid-cols-3">
@@ -511,7 +746,7 @@ export function PricingSection() {
   return (
     <section id="pricing" className="mx-auto max-w-5xl px-6 py-16">
       <h2 className="text-center text-3xl font-semibold ${t.heading}">Simple pricing</h2>
-      <p className="mt-2 text-center text-sm ${t.muted}">Start free, upgrade when you need production scale.</p>
+      <p className="mt-2 text-center text-sm ${t.muted}">Start free, subscribe monthly/yearly, or pay once for lifetime access.</p>
       <div className="mt-6 flex justify-center">
         <div className="${t.toggleWrap}">
           <button type="button" onClick={() => setAnnual(false)} className={annual ? '${t.toggleOff}' : '${t.toggleOn}'}>
@@ -522,26 +757,48 @@ export function PricingSection() {
           </button>
         </div>
       </div>
-      <div className="mt-8 grid gap-4 md:grid-cols-2">
-        <div className="${t.card}">
-          <div className="text-sm ${t.muted}">Starter</div>
-          <div className="mt-2 text-3xl font-semibold ${t.heading}">$0</div>
-          <p className="mt-2 text-sm ${t.muted}">Try the core workflow free with email or OAuth sign-in.</p>
-          <Link href="/login" className="mt-6 inline-block ${t.ghostBtn}">
+      <div className="mt-8 grid gap-4 md:grid-cols-3">
+        <div className="${t.card} flex flex-col justify-between">
+          <div>
+            <div className="text-sm ${t.muted}">Starter</div>
+            <div className="mt-2 text-3xl font-semibold ${t.heading}">$0</div>
+            <p className="mt-1 text-xs ${t.subtle}">Free forever</p>
+            <p className="mt-3 text-sm ${t.muted}">Try the core workflow free with 25 starter AI credits and magic-link or OAuth sign-in.</p>
+          </div>
+          <Link href="/login" className="mt-6 inline-block text-center ${t.ghostBtn}">
             Get Started Free
           </Link>
         </div>
-        <div className="${t.cardHi}">
-          <div className="flex items-center justify-between text-sm">
-            <span className="font-medium ${isLight ? 'text-[#059669]' : 'text-[#6ee7b7]'}">Pro</span>
-            <span className="${t.pill}">Most Popular</span>
+        <div className="${t.cardHi} flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium ${t.accentText}">Pro</span>
+              <span className="${t.pill}">Most Popular</span>
+            </div>
+            <div className="mt-2 text-3xl font-semibold ${t.heading}">{priceLabel}</div>
+            <p className="mt-1 text-xs ${t.subtle}">{subLabel}</p>
+            <p className="mt-3 text-sm ${t.muted}">Unlimited usage, webhook-synced access, monthly credit top-ups, and self-serve billing portal.</p>
           </div>
-          <div className="mt-2 text-3xl font-semibold ${t.heading}">{priceLabel}</div>
-          <p className="mt-1 text-xs ${t.subtle}">{subLabel}</p>
-          <p className="mt-2 text-sm ${t.muted}">Unlimited usage, webhook-synced access, and self-serve billing portal.</p>
           <CheckoutButton
             label={annual ? 'Upgrade Yearly ($180/yr)' : 'Upgrade to Pro'}
-            className="mt-6 inline-block ${t.accentBtn}"
+            mode="subscription"
+            className="mt-6 w-full ${t.accentBtn}"
+          />
+        </div>
+        <div className="${t.card} flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium ${t.heading}">Lifetime Pass</span>
+              <span className="${t.pill}">One-Time</span>
+            </div>
+            <div className="mt-2 text-3xl font-semibold ${t.heading}">$149</div>
+            <p className="mt-1 text-xs ${t.subtle}">Pay once · no recurring fee</p>
+            <p className="mt-3 text-sm ${t.muted}">All Pro features forever plus 2,000 starter AI credits and priority founder support.</p>
+          </div>
+          <CheckoutButton
+            label="Buy Lifetime Pass"
+            mode="payment"
+            className="mt-6 w-full ${t.ghostBtn}"
           />
         </div>
       </div>
@@ -551,7 +808,7 @@ export function PricingSection() {
 
 export function TestimonialsSection() {
   const quotes = [
-    { quote: 'Replaced two weekends of auth and Stripe webhook debugging with one clean scaffold.', author: 'Alex Rivera', role: 'Indie Maker' },
+    { quote: 'Replaced two weekends of auth and webhook debugging with one clean scaffold.', author: 'Alex Rivera', role: 'Indie Maker' },
     { quote: 'Our payment processor approved our compliance checklist on the very first review.', author: 'Maya Chen', role: 'Founder, SaaS Studio' },
     { quote: 'AI search crawlers actually read our llms.txt and Markdown docs out of the box.', author: 'Jordan Brooks', role: 'Solo Developer' }
   ];
@@ -587,6 +844,7 @@ export function FaqSection() {
   const faqs = [
     { q: 'Can I cancel anytime?', a: 'Yes — open the billing portal directly from your dashboard to cancel or change plans in one click.' },
     { q: 'What happens after I upgrade?', a: 'A signed webhook updates your subscription row idempotently in Postgres and unlocks Pro immediately.' },
+    { q: 'How do AI credits work?', a: 'Every new account starts with 25 free credits. Each generation deducts 1 credit atomically in Postgres and you can top up anytime.' },
     { q: 'How do I get support?', a: 'Email support@${domain} and we respond within 24 hours.' }
   ];
   return (
@@ -645,6 +903,7 @@ import {
   SocialProofBar,
   TestimonialsSection
 } from '@/components/LandingSections';
+import { FeaturesTabs } from '@/components/ui/FeaturesTabs';
 
 export default function HomePage() {
   return (
@@ -681,6 +940,7 @@ export default function HomePage() {
         </section>
         <SocialProofBar />
         <ProblemSolutionSection />
+        <FeaturesTabs />
         <FeaturesGrid />
         <PricingSection />
         <TestimonialsSection />
@@ -694,6 +954,7 @@ export default function HomePage() {
             <Link href="/privacy" className="hover:underline">Privacy</Link>
             <Link href="/terms" className="hover:underline">Terms</Link>
             <Link href="/refund" className="hover:underline">Refund</Link>
+            <Link href="/blog/rss.xml" className="hover:underline">RSS</Link>
             <a href="mailto:support@${domain}" className="hover:underline">support@${domain}</a>
           </div>
         </div>
@@ -729,7 +990,7 @@ export default defineConfig({
       files.push({
         rel: joinPosix(srcPrefix, 'db/schema.ts'),
         protectExisting: true,
-        content: `import { boolean, jsonb, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+        content: `import { boolean, integer, jsonb, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
 // Better Auth canonical tables (drizzleAdapter provider: 'pg')
 export const user = pgTable('user', {
@@ -829,6 +1090,27 @@ export const leads = pgTable('leads', {
   source: text('source').default('landing').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 });
+
+// AI Credits Ledger tables
+export const creditBalances = pgTable('credit_balances', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  balance: integer('balance').notNull().default(25),
+  lifetimeGranted: integer('lifetime_granted').notNull().default(25),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const creditTransactions = pgTable('credit_transactions', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  delta: integer('delta').notNull(),
+  reason: text('reason').notNull(),
+  referenceId: text('reference_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
 `
       });
       files.push({
@@ -880,6 +1162,7 @@ export { schema };
         rel: joinPosix(srcPrefix, 'lib/auth.ts'),
         content: `import crypto from 'node:crypto';
 import { betterAuth } from 'better-auth';
+import { magicLink } from 'better-auth/plugins';
 ${authDbBlock}
 const fallbackSecret = crypto.createHash('sha256').update(process.cwd() + ':dev-auth').digest('hex');
 
@@ -888,6 +1171,33 @@ export function createAuth() {
     secret: process.env.BETTER_AUTH_SECRET || fallbackSecret,
     baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
 ${dbOption}    emailAndPassword: { enabled: true },
+    plugins: [
+      magicLink({
+        sendMagicLink: async ({ email, url }) => {
+          const apiKey = process.env.RESEND_API_KEY;
+          if (!apiKey) {
+            console.log('[okship dev magic-link]', email, url);
+            return;
+          }
+          const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              authorization: \`Bearer \${apiKey}\`,
+              'content-type': 'application/json'
+            },
+            body: JSON.stringify({
+              from: process.env.EMAIL_FROM ?? '${brand} <hello@${domain}>',
+              to: [email],
+              subject: 'Your ${brand} magic sign-in link',
+              html: \`<p>Click to sign in to <strong>${brand}</strong>:</p><p><a href="\${url}">\${url}</a></p>\`
+            })
+          });
+          if (!res.ok) {
+            console.error('[okship magic-link resend error]', res.status);
+          }
+        }
+      })
+    ],
     socialProviders: {
       ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
         ? {
@@ -999,18 +1309,35 @@ import { SocialSignInButtons } from '@/components/SocialSignInButtons';
 
 export function AuthForm({ callbackURL = '/dashboard' }: { callbackURL?: string }) {
   const router = useRouter();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'magic' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
+      if (mode === 'magic') {
+        const res = await fetch('/api/auth/sign-in/magic-link', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: email.trim(), callbackURL })
+        });
+        const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        if (!res.ok) {
+          setError(data.message ?? data.error ?? 'Could not send magic link.');
+          return;
+        }
+        setNotice('Magic link sent! Check your email inbox (or local server console in dev).');
+        return;
+      }
+
       const endpoint = mode === 'signup' ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email';
       const payload =
         mode === 'signup'
@@ -1037,6 +1364,33 @@ export function AuthForm({ callbackURL = '/dashboard' }: { callbackURL?: string 
 
   return (
     <div className="space-y-5">
+      <div className="grid grid-cols-3 rounded-xl border border-[#232832] bg-[#0b0d10] p-1 text-xs">
+        {(
+          [
+            ['signin', 'Sign In'],
+            ['magic', 'Magic Link'],
+            ['signup', 'Sign Up']
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => {
+              setMode(m);
+              setError(null);
+              setNotice(null);
+            }}
+            className={
+              mode === m
+                ? 'rounded-lg bg-[#10b981] py-1.5 font-semibold text-[#052e16]'
+                : 'rounded-lg py-1.5 text-[#98a1b0] hover:text-white'
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <form onSubmit={onSubmit} className="space-y-3">
         {mode === 'signup' && (
           <input
@@ -1055,36 +1409,37 @@ export function AuthForm({ callbackURL = '/dashboard' }: { callbackURL?: string 
           placeholder="Email address"
           className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] px-3.5 py-2.5 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
         />
-        <input
-          type="password"
-          required
-          minLength={8}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password (min 8 chars)"
-          className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] px-3.5 py-2.5 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
-        />
+        {mode !== 'magic' && (
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password (min 8 chars)"
+            className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] px-3.5 py-2.5 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
+          />
+        )}
         <button
           type="submit"
           disabled={busy}
           className="w-full rounded-xl bg-[#10b981] px-4 py-2.5 text-sm font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60"
         >
-          {busy ? 'Please wait…' : mode === 'signup' ? 'Create Account' : 'Sign In with Email'}
+          {busy
+            ? 'Please wait…'
+            : mode === 'magic'
+              ? 'Send Magic Sign-In Link'
+              : mode === 'signup'
+                ? 'Create Account'
+                : 'Sign In with Email'}
         </button>
+        {notice && (
+          <p className="rounded-lg border border-[#10b981]/30 bg-[#10b981]/10 px-3 py-2 text-xs text-[#6ee7b7]">
+            {notice}
+          </p>
+        )}
         {error && <p className="text-xs text-[#fca5a5]">{error}</p>}
       </form>
-
-      <div className="text-center text-xs text-[#98a1b0]">
-        {mode === 'signin' ? (
-          <button type="button" onClick={() => setMode('signup')} className="hover:text-white underline">
-            Need an account? Sign up
-          </button>
-        ) : (
-          <button type="button" onClick={() => setMode('signin')} className="hover:text-white underline">
-            Already have an account? Sign in
-          </button>
-        )}
-      </div>
 
       <div className="relative flex items-center py-1">
         <div className="flex-grow border-t border-[#232832]" />
@@ -1094,6 +1449,238 @@ export function AuthForm({ callbackURL = '/dashboard' }: { callbackURL?: string 
 
       <SocialSignInButtons callbackURL={callbackURL} />
     </div>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/AccountMenu.tsx'),
+        content: `'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+
+export function AccountMenu({ email, name }: { email: string; name?: string | null }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const initial = (name?.trim() || email)[0]?.toUpperCase() ?? 'U';
+
+  const onSignOut = async () => {
+    setBusy(true);
+    try {
+      await fetch('/api/auth/sign-out', { method: 'POST' });
+    } finally {
+      router.push('/');
+      router.refresh();
+    }
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-2 rounded-xl border border-[#232832] bg-[#111419] px-3 py-1.5 text-xs text-white hover:border-[#10b981]"
+      >
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#10b981]/20 font-mono text-[11px] font-semibold text-[#6ee7b7]">
+          {initial}
+        </span>
+        <span className="max-w-[160px] truncate text-[#d4d4d8]">{email}</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-2 w-48 rounded-xl border border-[#232832] bg-[#111419] p-1.5 text-xs shadow-xl">
+          <Link href="/dashboard" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-[#d4d4d8] hover:bg-[#1a1f29] hover:text-white">
+            Workspace
+          </Link>
+          <Link href="/pricing" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-[#d4d4d8] hover:bg-[#1a1f29] hover:text-white">
+            Pricing &amp; Plans
+          </Link>
+          <Link href="/admin" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-[#d4d4d8] hover:bg-[#1a1f29] hover:text-white">
+            Founder Admin
+          </Link>
+          <div className="my-1 border-t border-[#232832]" />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onSignOut}
+            className="w-full rounded-lg px-3 py-2 text-left text-[#fca5a5] hover:bg-[#1a1f29] disabled:opacity-60"
+          >
+            {busy ? 'Signing out…' : 'Sign Out'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(srcPrefix, 'components/DashboardWorkspaceExtras.tsx'),
+        content: `'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+
+interface CreditTx {
+  id: string;
+  delta: number;
+  reason: string;
+  createdAt: string;
+}
+
+export function DashboardWorkspaceExtras() {
+  const [credits, setCredits] = useState<{ balance: number; transactions: CreditTx[] } | null>(null);
+  const [aiInfo, setAiInfo] = useState<{ enabled: boolean; model: string; live: boolean } | null>(null);
+  const [buying, setBuying] = useState(false);
+  const [creditErr, setCreditErr] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState('');
+  const [output, setOutput] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiErr, setAiErr] = useState<string | null>(null);
+
+  const loadCredits = () => {
+    fetch('/api/credits')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { balance?: number; transactions?: CreditTx[] } | null) => {
+        if (d && typeof d.balance === 'number') {
+          setCredits({ balance: d.balance, transactions: d.transactions ?? [] });
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadCredits();
+    fetch('/api/ai/generate')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { enabled?: boolean; model?: string; live?: boolean } | null) => {
+        if (d?.enabled) {
+          setAiInfo({ enabled: true, model: d.model ?? 'default', live: Boolean(d.live) });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const buyCredits = async () => {
+    setBuying(true);
+    setCreditErr(null);
+    try {
+      const res = await fetch('/api/credits', { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setCreditErr(data.error ?? 'Credit checkout is not configured yet.');
+        return;
+      }
+      window.location.href = data.url;
+    } catch (err) {
+      setCreditErr((err as Error).message);
+    } finally {
+      setBuying(false);
+    }
+  };
+
+  const runAi = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!prompt.trim()) return;
+    setAiBusy(true);
+    setAiErr(null);
+    setOutput('');
+    try {
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: prompt.trim() })
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setAiErr(data.error ?? \`AI error HTTP \${res.status}\`);
+        return;
+      }
+      if (res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          setOutput((prev) => prev + decoder.decode(value, { stream: true }));
+        }
+      }
+      loadCredits();
+    } catch (err) {
+      setAiErr((err as Error).message);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  return (
+    <>
+      {credits && (
+        <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-xs uppercase tracking-wider text-[#667085]">AI Credits</div>
+              <div className="mt-1 font-mono text-2xl font-semibold text-white">{credits.balance} credits</div>
+            </div>
+            <button
+              type="button"
+              disabled={buying}
+              onClick={buyCredits}
+              className="rounded-xl bg-[#10b981] px-4 py-2 text-xs font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60"
+            >
+              {buying ? 'Redirecting…' : 'Buy 500 Credits'}
+            </button>
+          </div>
+          {creditErr && <p className="mt-2 text-xs text-[#fca5a5]">{creditErr}</p>}
+          {credits.transactions.length > 0 && (
+            <div className="mt-4 divide-y divide-[#1d222c] border-t border-[#232832] pt-3 text-xs">
+              {credits.transactions.slice(0, 5).map((tx) => (
+                <div key={tx.id} className="flex items-center justify-between py-2">
+                  <span className="font-mono text-[#98a1b0]">{tx.reason}</span>
+                  <span className={tx.delta >= 0 ? 'font-mono text-[#6ee7b7]' : 'font-mono text-[#fbbf24]'}>
+                    {tx.delta >= 0 ? \`+\${tx.delta}\` : tx.delta}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {aiInfo?.enabled && (
+        <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-white">AI Streaming Playground</h2>
+            <span className="rounded-full bg-[#232832] px-2.5 py-0.5 font-mono text-[11px] text-[#98a1b0]">
+              {aiInfo.live ? aiInfo.model : 'local mock stream'}
+            </span>
+          </div>
+          <form onSubmit={runAi} className="mt-3 space-y-3">
+            <textarea
+              rows={3}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Ask your AI workflow to draft copy, code, or insights..."
+              className="w-full rounded-xl border border-[#232832] bg-[#0b0d10] p-3 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={aiBusy || !prompt.trim()}
+              className="rounded-xl bg-[#10b981] px-4 py-2 text-xs font-semibold text-[#052e16] hover:bg-[#34d399] disabled:opacity-60"
+            >
+              {aiBusy ? 'Streaming…' : credits ? 'Generate (1 credit)' : 'Generate'}
+            </button>
+          </form>
+          {aiErr && <p className="mt-3 text-xs text-[#fca5a5]">{aiErr}</p>}
+          {output && (
+            <pre className="mt-4 whitespace-pre-wrap rounded-xl border border-[#232832] bg-[#0b0d10] p-4 font-mono text-xs leading-relaxed text-[#d4d4d8]">
+              {output}
+            </pre>
+          )}
+        </section>
+      )}
+    </>
   );
 }
 `
@@ -1269,8 +1856,9 @@ export default async function LoginPage(props: { searchParams?: Promise<{ next?:
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getAuth } from '@/lib/auth';
-import { SignOutButton } from '@/components/SignOutButton';
+import { AccountMenu } from '@/components/AccountMenu';
 import { DashboardBillingBar } from '@/components/DashboardBillingBar';
+import { DashboardWorkspaceExtras } from '@/components/DashboardWorkspaceExtras';
 
 export const dynamic = 'force-dynamic';
 
@@ -1290,16 +1878,24 @@ export default async function DashboardPage() {
       hint: 'Auto-generated in .env.local by okship add auth'
     },
     {
-      label: 'Billing Key (Stripe / Paddle / Creem)',
+      label: 'Billing Key (Stripe / Lemon Squeezy / Paddle / Creem)',
       ready: Boolean(
-        process.env.STRIPE_SECRET_KEY || process.env.PADDLE_API_KEY || process.env.CREEM_API_KEY
+        process.env.STRIPE_SECRET_KEY ||
+          process.env.LEMONSQUEEZY_API_KEY ||
+          process.env.PADDLE_API_KEY ||
+          process.env.CREEM_API_KEY
       ),
       hint: 'Run okship billing setup --json to configure Stripe automatically'
     },
     {
       label: 'Email (RESEND_API_KEY)',
       ready: Boolean(process.env.RESEND_API_KEY),
-      hint: 'Set RESEND_API_KEY in .env.local to send welcome & receipt emails'
+      hint: 'Set RESEND_API_KEY in .env.local for magic links, welcome & receipt emails'
+    },
+    {
+      label: 'AI Provider (OPENROUTER_API_KEY / OPENAI_API_KEY)',
+      ready: Boolean(process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY),
+      hint: 'Optional — local dev mock streaming works until you add a live key'
     }
   ];
 
@@ -1312,15 +1908,12 @@ export default async function DashboardPage() {
         </div>
         <div className="flex items-center gap-3">
           <Link href="/pricing" className="text-xs text-[#98a1b0] hover:text-white">Pricing</Link>
-          <SignOutButton />
+          <AccountMenu email={session.user.email} name={session.user.name} />
         </div>
       </header>
 
-      <p className="mt-4 text-sm text-[#98a1b0]">
-        Signed in as <span className="text-white">{session.user.email}</span>
-      </p>
-
       <DashboardBillingBar />
+      <DashboardWorkspaceExtras />
 
       <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-5">
         <h2 className="text-sm font-semibold text-white">Production Readiness Checklist</h2>
@@ -1365,14 +1958,19 @@ export default async function DashboardPage() {
 
     case 'billing': {
       provider = (opts?.provider ?? 'stripe').toLowerCase();
-      if (!['stripe', 'paddle', 'creem'].includes(provider)) {
-        throw new Error(`Unsupported billing provider "${provider}". Use stripe, paddle, or creem.`);
+      if (!['stripe', 'lemonsqueezy', 'paddle', 'creem'].includes(provider)) {
+        throw new Error(`Unsupported billing provider "${provider}". Use stripe, lemonsqueezy, paddle, or creem.`);
       }
       if (provider === 'stripe') {
         deps['stripe'] = '^18.0.0';
         envEntries['STRIPE_SECRET_KEY'] = '';
         envEntries['STRIPE_WEBHOOK_SECRET'] = '';
         envEntries['STRIPE_PRICE_ID'] = '';
+      } else if (provider === 'lemonsqueezy') {
+        envEntries['LEMONSQUEEZY_API_KEY'] = '';
+        envEntries['LEMONSQUEEZY_STORE_ID'] = '';
+        envEntries['LEMONSQUEEZY_VARIANT_ID'] = '';
+        envEntries['LEMONSQUEEZY_WEBHOOK_SECRET'] = '';
       } else if (provider === 'paddle') {
         envEntries['PADDLE_API_KEY'] = '';
         envEntries['PADDLE_WEBHOOK_SECRET'] = '';
@@ -1386,12 +1984,13 @@ export default async function DashboardPage() {
         rel: joinPosix(srcPrefix, 'lib/billing.ts'),
         content: `import crypto from 'node:crypto';
 
-export type BillingProvider = 'stripe' | 'paddle' | 'creem';
+export type BillingProvider = 'stripe' | 'lemonsqueezy' | 'paddle' | 'creem';
 
 export const ACTIVE_BILLING_PROVIDER: BillingProvider = '${provider}';
 
 export interface CheckoutInput {
   priceId?: string;
+  mode?: 'subscription' | 'payment';
   userId?: string;
   customerEmail?: string;
   successUrl: string;
@@ -1424,8 +2023,9 @@ export async function createCheckoutUrl(input: CheckoutInput): Promise<{ url: st
     if (!key) throw new Error('STRIPE_SECRET_KEY is not configured.');
     const priceId = input.priceId ?? process.env.STRIPE_PRICE_ID ?? '';
     if (!priceId) throw new Error('STRIPE_PRICE_ID is not configured.');
+    const mode = input.mode ?? 'subscription';
     const body = new URLSearchParams({
-      mode: 'subscription',
+      mode,
       'line_items[0][price]': priceId,
       'line_items[0][quantity]': '1',
       success_url: input.successUrl,
@@ -1435,7 +2035,9 @@ export async function createCheckoutUrl(input: CheckoutInput): Promise<{ url: st
     if (input.userId) {
       body.set('client_reference_id', input.userId);
       body.set('metadata[userId]', input.userId);
-      body.set('subscription_data[metadata][userId]', input.userId);
+      if (mode === 'subscription') {
+        body.set('subscription_data[metadata][userId]', input.userId);
+      }
     }
     const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
@@ -1446,6 +2048,44 @@ export async function createCheckoutUrl(input: CheckoutInput): Promise<{ url: st
     const data = (await res.json()) as { url?: string };
     if (!data.url) throw new Error('Stripe response missing checkout URL.');
     return { url: data.url, provider: 'stripe' };
+  }
+
+  if (ACTIVE_BILLING_PROVIDER === 'lemonsqueezy') {
+    const key = process.env.LEMONSQUEEZY_API_KEY;
+    if (!key) throw new Error('LEMONSQUEEZY_API_KEY is not configured.');
+    const storeId = process.env.LEMONSQUEEZY_STORE_ID ?? '';
+    if (!storeId) throw new Error('LEMONSQUEEZY_STORE_ID is not configured.');
+    const variantId = input.priceId ?? process.env.LEMONSQUEEZY_VARIANT_ID ?? '';
+    if (!variantId) throw new Error('LEMONSQUEEZY_VARIANT_ID is not configured.');
+    const res = await fetch('https://api.lemonsqueezy.com/v1/checkouts', {
+      method: 'POST',
+      headers: {
+        authorization: \`Bearer \${key}\`,
+        accept: 'application/vnd.api+json',
+        'content-type': 'application/vnd.api+json'
+      },
+      body: JSON.stringify({
+        data: {
+          type: 'checkouts',
+          attributes: {
+            product_options: { redirect_url: input.successUrl },
+            checkout_data: {
+              ...(input.customerEmail ? { email: input.customerEmail } : {}),
+              ...(input.userId ? { custom: { user_id: input.userId, mode: input.mode ?? 'subscription' } } : {})
+            }
+          },
+          relationships: {
+            store: { data: { type: 'stores', id: String(storeId) } },
+            variant: { data: { type: 'variants', id: String(variantId) } }
+          }
+        }
+      })
+    });
+    if (!res.ok) throw new Error(\`Lemon Squeezy checkout failed: HTTP \${res.status}\`);
+    const data = (await res.json()) as { data?: { attributes?: { url?: string } } };
+    const url = data.data?.attributes?.url;
+    if (!url) throw new Error('Lemon Squeezy response missing checkout URL.');
+    return { url, provider: 'lemonsqueezy' };
   }
 
   if (ACTIVE_BILLING_PROVIDER === 'paddle') {
@@ -1513,6 +2153,26 @@ export async function createBillingPortalUrl(opts: {
     return { url: data.url, provider: 'stripe' };
   }
 
+  if (active === 'lemonsqueezy') {
+    const key = process.env.LEMONSQUEEZY_API_KEY;
+    if (!key) throw new Error('LEMONSQUEEZY_API_KEY is not configured.');
+    const res = await fetch(
+      \`https://api.lemonsqueezy.com/v1/customers/\${encodeURIComponent(opts.customerId)}\`,
+      {
+        method: 'GET',
+        headers: {
+          authorization: \`Bearer \${key}\`,
+          accept: 'application/vnd.api+json'
+        }
+      }
+    );
+    if (!res.ok) throw new Error(\`Lemon Squeezy portal lookup failed: HTTP \${res.status}\`);
+    const data = (await res.json()) as { data?: { attributes?: { urls?: { customer_portal?: string } } } };
+    const url = data.data?.attributes?.urls?.customer_portal;
+    if (!url) throw new Error('Lemon Squeezy portal response missing customer_portal URL.');
+    return { url, provider: 'lemonsqueezy' };
+  }
+
   if (active === 'paddle') {
     const key = process.env.PADDLE_API_KEY;
     if (!key) throw new Error('PADDLE_API_KEY is not configured.');
@@ -1567,6 +2227,15 @@ export function verifyWebhookSignature(opts: {
     return safeEqualHex(parts.v1, expected) ? { valid: true } : { valid: false, reason: 'Invalid Stripe signature' };
   }
 
+  if (active === 'lemonsqueezy') {
+    const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET;
+    if (!secret) return { valid: false, reason: 'LEMONSQUEEZY_WEBHOOK_SECRET not configured' };
+    const sig = opts.headers.get('x-signature') ?? '';
+    if (!sig) return { valid: false, reason: 'Missing x-signature header' };
+    const expected = crypto.createHmac('sha256', secret).update(opts.rawBody).digest('hex');
+    return safeEqualHex(sig, expected) ? { valid: true } : { valid: false, reason: 'Invalid Lemon Squeezy signature' };
+  }
+
   if (active === 'paddle') {
     const secret = process.env.PADDLE_WEBHOOK_SECRET;
     if (!secret) return { valid: false, reason: 'PADDLE_WEBHOOK_SECRET not configured' };
@@ -1590,8 +2259,9 @@ export function normalizeWebhookEvent(
   provider: BillingProvider,
   payload: Record<string, unknown>
 ): NormalizedBillingEvent {
-  const eventId = String(payload.id ?? payload.event_id ?? crypto.randomUUID());
-  const eventType = String(payload.type ?? payload.event_type ?? payload.eventType ?? 'unknown');
+  const metaTop = (payload.meta as Record<string, unknown> | undefined) ?? {};
+  const eventId = String(payload.id ?? payload.event_id ?? metaTop.webhook_id ?? crypto.randomUUID());
+  const eventType = String(payload.type ?? payload.event_type ?? payload.eventType ?? metaTop.event_name ?? 'unknown');
 
   if (provider === 'stripe') {
     const obj = ((payload.data as { object?: Record<string, unknown> } | undefined)?.object ?? {}) as Record<string, unknown>;
@@ -1674,6 +2344,80 @@ export function normalizeWebhookEvent(
         status: 'paid',
         externalOrderId: String(obj.id ?? eventId),
         raw: obj
+      };
+    }
+  }
+
+  if (provider === 'lemonsqueezy') {
+    const data = (payload.data as Record<string, unknown> | undefined) ?? {};
+    const attrs = (data.attributes as Record<string, unknown> | undefined) ?? {};
+    const custom = (metaTop.custom_data as Record<string, unknown> | undefined) ?? {};
+    const userId =
+      typeof custom.user_id === 'string'
+        ? custom.user_id
+        : typeof custom.userId === 'string'
+          ? custom.userId
+          : undefined;
+    const customerEmail = typeof attrs.user_email === 'string' ? attrs.user_email : undefined;
+    const customerId = attrs.customer_id != null ? String(attrs.customer_id) : undefined;
+    const recId = data.id != null ? String(data.id) : undefined;
+    const rawStatus = String(attrs.status ?? 'active');
+    const renewsAt = typeof attrs.renews_at === 'string' ? new Date(attrs.renews_at) : null;
+
+    if (
+      eventType === 'subscription_created' ||
+      eventType === 'subscription_updated' ||
+      eventType === 'subscription_resumed'
+    ) {
+      const cancelled = rawStatus === 'cancelled' || rawStatus === 'expired';
+      return {
+        eventId,
+        eventType,
+        provider,
+        kind: cancelled ? 'subscription_cancel' : 'subscription_upsert',
+        userId,
+        customerEmail,
+        customerId,
+        subscriptionId: recId,
+        priceId: attrs.variant_id != null ? String(attrs.variant_id) : undefined,
+        plan: cancelled ? 'free' : 'pro',
+        status: cancelled ? 'canceled' : rawStatus,
+        currentPeriodEnd: renewsAt,
+        raw: attrs
+      };
+    }
+
+    if (eventType === 'subscription_cancelled' || eventType === 'subscription_expired') {
+      return {
+        eventId,
+        eventType,
+        provider,
+        kind: 'subscription_cancel',
+        userId,
+        customerEmail,
+        customerId,
+        subscriptionId: recId,
+        plan: 'free',
+        status: 'canceled',
+        raw: attrs
+      };
+    }
+
+    if (eventType === 'order_created') {
+      const totalCents = typeof attrs.total === 'number' ? attrs.total : 0;
+      return {
+        eventId,
+        eventType,
+        provider,
+        kind: 'order_paid',
+        userId,
+        customerEmail,
+        customerId,
+        amountUsd: (totalCents / 100).toFixed(2),
+        currency: String(attrs.currency ?? 'usd').toLowerCase(),
+        status: 'paid',
+        externalOrderId: recId ?? eventId,
+        raw: attrs
       };
     }
   }
@@ -1929,12 +2673,13 @@ import { createCheckoutUrl } from '@/lib/billing';
 ${checkoutAuthImport}
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => ({}))) as { email?: string; priceId?: string };
+    const body = (await req.json().catch(() => ({}))) as { email?: string; priceId?: string; mode?: 'subscription' | 'payment' };
     const origin = req.nextUrl.origin;
 ${checkoutSessionBlock}    const result = await createCheckoutUrl({
       userId,
       customerEmail,
       priceId: body.priceId,
+      mode: body.mode === 'payment' ? 'payment' : 'subscription',
       successUrl: \`\${origin}/dashboard?billing=success\`,
       cancelUrl: \`\${origin}/pricing?billing=cancelled\`
     });
@@ -2120,6 +2865,14 @@ export async function sendPaymentReceiptEmail(opts: { to: string; plan: string; 
     html: \`<p>Thanks for upgrading to <strong>\${opts.plan}</strong> ($\${opts.amountUsd} USD).</p><p>You can manage or cancel your subscription anytime from your <a href="https://${domain}/dashboard">dashboard</a>.</p>\`
   });
 }
+
+export async function sendMagicLinkEmail(opts: { to: string; url: string }) {
+  return sendEmail({
+    to: opts.to,
+    subject: 'Your ${brand} sign-in link',
+    html: \`<p>Click the link below to sign in to <strong>${brand}</strong>:</p><p><a href="\${opts.url}">Sign in to ${brand}</a></p><p>If you did not request this email, you can safely ignore it.</p>\`
+  });
+}
 `
       });
       humanActions.push(`Verify sending domain ${domain} in Resend and set RESEND_API_KEY.`);
@@ -2128,45 +2881,236 @@ export async function sendPaymentReceiptEmail(opts: { to: string; plan: string; 
 
     case 'blog': {
       const slug = `introducing-${state?.project ?? 'app'}`;
+      const today = new Date().toISOString().slice(0, 10);
+      files.push({
+        rel: `content/posts/${slug}.md`,
+        content: `---
+title: Introducing ${brand}
+description: Why we built ${brand} to be fast, reliable, and AI-discoverable from day one.
+publishedAt: ${today}
+author: ${brand} Team
+category: Launch
+tags: launch, saas, ai-discovery
+---
+
+## Why we built ${brand}
+
+Shipping a SaaS should not require weeks of boilerplate plumbing before talking to your first customer.
+
+With **${brand}**, authentication, database persistence, payment webhooks, and AI discoverability are wired cleanly from day one:
+
+- Canonical Postgres schema with Better Auth (Email, Magic Link, and OAuth)
+- Signed billing webhooks with idempotent Postgres sync
+- Built-in \`llms.txt\`, structured JSON-LD, Markdown content negotiation, and compliance pages
+
+## What is next
+
+Open your workspace, configure your production environment variables, and ship to users today.
+`
+      });
+      files.push({
+        rel: 'content/posts/ai-discoverability-checklist.md',
+        content: `---
+title: The AI Discoverability & Launch Checklist
+description: How to make sure Google, ChatGPT, Claude, and Perplexity can crawl, understand, and recommend your SaaS.
+publishedAt: ${today}
+author: ${brand} Team
+category: Growth
+tags: seo, llms-txt, geo, growth
+---
+
+## Beyond traditional SEO
+
+Modern users discover software through AI assistants as often as traditional search engines.
+
+1. Publish a clean \`/llms.txt\` file summarizing your product, pricing, and key URLs.
+2. Allow \`GPTBot\`, \`ClaudeBot\`, \`PerplexityBot\`, and \`OAI-SearchBot\` in \`robots.txt\`.
+3. Negotiate \`Accept: text/markdown\` on your homepage so coding agents parse your docs cleanly.
+4. Include Privacy, Terms, and Refund policies before applying for payment processing.
+
+> Tip: Run \`okship audit --url https://${domain}\` before every release to verify a 100/100 score.
+`
+      });
       files.push({
         rel: joinPosix(srcPrefix, 'lib/posts.ts'),
-        content: `export interface BlogPost {
+        content: `import fs from 'node:fs';
+import path from 'node:path';
+
+export interface BlogPost {
   slug: string;
   title: string;
   description: string;
   publishedAt: string;
+  author: string;
+  category: string;
+  tags: string[];
+  readingTimeMinutes: number;
   content: string;
 }
 
-export const BLOG_POSTS: BlogPost[] = [
-  {
-    slug: '${slug}',
-    title: 'Introducing ${brand}',
-    description: 'Why we built ${brand} to be fast, reliable, and AI-discoverable from day one.',
-    publishedAt: '${new Date().toISOString().slice(0, 10)}',
-    content: '${brand} is now live with full SEO, llms.txt, structured JSON-LD, and compliance pages out of the box.'
+const POSTS_DIR = path.join(process.cwd(), 'content', 'posts');
+
+function parseFrontmatter(raw: string): { meta: Record<string, string>; body: string } {
+  const match = raw.match(/^---\\r?\\n([\\s\\S]*?)\\r?\\n---\\r?\\n?([\\s\\S]*)$/);
+  if (!match) return { meta: {}, body: raw.trim() };
+  const meta: Record<string, string> = {};
+  for (const line of match[1]!.split(/\\r?\\n/)) {
+    const idx = line.indexOf(':');
+    if (idx === -1) continue;
+    const key = line.slice(0, idx).trim();
+    const val = line.slice(idx + 1).trim().replace(/^["']|["']$/g, '');
+    if (key) meta[key] = val;
   }
-];
+  return { meta, body: match[2]!.trim() };
+}
+
+export function getAllPosts(): BlogPost[] {
+  if (!fs.existsSync(POSTS_DIR)) return [];
+  const entries = fs.readdirSync(POSTS_DIR).filter((f) => f.endsWith('.md') || f.endsWith('.mdx'));
+  return entries
+    .map((file) => {
+      const slug = file.replace(/\\.mdx?$/, '');
+      const raw = fs.readFileSync(path.join(POSTS_DIR, file), 'utf8');
+      const { meta, body } = parseFrontmatter(raw);
+      const words = body.split(/\\s+/).filter(Boolean).length;
+      return {
+        slug,
+        title: meta.title || slug,
+        description: meta.description || '',
+        publishedAt: meta.publishedAt || '${today}',
+        author: meta.author || '${brand} Team',
+        category: meta.category || 'Engineering',
+        tags: (meta.tags || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        readingTimeMinutes: Math.max(1, Math.ceil(words / 200)),
+        content: body
+      };
+    })
+    .sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
+}
+
+export function getPostBySlug(slug: string): BlogPost | undefined {
+  return getAllPosts().find((p) => p.slug === slug);
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderInline(line: string): string {
+  return escapeHtml(line)
+    .replace(/\\\`([^\\\`]+)\\\`/g, '<code class="rounded bg-[#1a1f29] px-1.5 py-0.5 font-mono text-xs text-[#6ee7b7]">$1</code>')
+    .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong class="font-semibold text-white">$1</strong>');
+}
+
+export function renderMarkdownToHtml(markdown: string): string {
+  const lines = markdown.split(/\\r?\\n/);
+  const html: string[] = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) {
+      html.push('</ul>');
+      inUl = false;
+    }
+    if (inOl) {
+      html.push('</ol>');
+      inOl = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      closeLists();
+      continue;
+    }
+    if (line.startsWith('### ')) {
+      closeLists();
+      html.push(\`<h3 class="mt-6 text-lg font-semibold text-white">\${renderInline(line.slice(4))}</h3>\`);
+    } else if (line.startsWith('## ')) {
+      closeLists();
+      html.push(\`<h2 class="mt-8 text-xl font-semibold text-white">\${renderInline(line.slice(3))}</h2>\`);
+    } else if (line.startsWith('> ')) {
+      closeLists();
+      html.push(\`<blockquote class="mt-4 border-l-2 border-[#10b981] pl-4 text-sm italic text-[#98a1b0]">\${renderInline(line.slice(2))}</blockquote>\`);
+    } else if (line.startsWith('- ')) {
+      if (inOl) {
+        html.push('</ol>');
+        inOl = false;
+      }
+      if (!inUl) {
+        html.push('<ul class="mt-4 list-disc space-y-2 pl-5 text-sm text-[#d4d4d8]">');
+        inUl = true;
+      }
+      html.push(\`<li>\${renderInline(line.slice(2))}</li>\`);
+    } else if (/^\\d+\\.\\s+/.test(line)) {
+      if (inUl) {
+        html.push('</ul>');
+        inUl = false;
+      }
+      if (!inOl) {
+        html.push('<ol class="mt-4 list-decimal space-y-2 pl-5 text-sm text-[#d4d4d8]">');
+        inOl = true;
+      }
+      html.push(\`<li>\${renderInline(line.replace(/^\\d+\\.\\s+/, ''))}</li>\`);
+    } else {
+      closeLists();
+      html.push(\`<p class="mt-4 text-base leading-relaxed text-[#d4d4d8]">\${renderInline(line)}</p>\`);
+    }
+  }
+  closeLists();
+  return html.join('\\n');
+}
 `
       });
       files.push({
         rel: joinPosix(appRoot, 'blog/page.tsx'),
         content: `import Link from 'next/link';
-import { BLOG_POSTS } from '@/lib/posts';
+import { getAllPosts } from '@/lib/posts';
+
+export const metadata = {
+  title: 'Blog — ${brand}',
+  description: 'Engineering notes, product updates, and AI discoverability guides from ${brand}.'
+};
 
 export default function BlogIndexPage() {
+  const posts = getAllPosts();
   return (
     <main className="mx-auto max-w-3xl px-6 py-16">
-      <h1 className="text-3xl font-semibold text-white">Blog</h1>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Link href="/" className="font-mono text-xs text-[#667085] hover:text-white">← ${brand}</Link>
+          <h1 className="mt-2 text-3xl font-semibold text-white">Blog</h1>
+        </div>
+        <Link
+          href="/blog/rss.xml"
+          className="rounded-lg border border-[#232832] px-3 py-1.5 font-mono text-xs text-[#98a1b0] hover:border-[#10b981] hover:text-white"
+        >
+          RSS Feed
+        </Link>
+      </div>
       <div className="mt-8 space-y-4">
-        {BLOG_POSTS.map((p) => (
+        {posts.map((p) => (
           <Link
             key={p.slug}
             href={\`/blog/\${p.slug}\`}
             className="block rounded-xl border border-[#232832] bg-[#111419] p-5 hover:border-[#10b981]/50"
           >
-            <div className="text-xs text-[#667085]">{p.publishedAt}</div>
-            <h2 className="mt-1 text-lg font-medium text-white">{p.title}</h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085]">
+              <span className="rounded-full bg-[#10b981]/15 px-2 py-0.5 text-[#6ee7b7]">{p.category}</span>
+              <span>{p.publishedAt}</span>
+              <span>· {p.readingTimeMinutes} min read</span>
+              <span>· {p.author}</span>
+            </div>
+            <h2 className="mt-2 text-lg font-medium text-white">{p.title}</h2>
             <p className="mt-1 text-sm text-[#98a1b0]">{p.description}</p>
           </Link>
         ))}
@@ -2178,36 +3122,186 @@ export default function BlogIndexPage() {
       });
       files.push({
         rel: joinPosix(appRoot, 'blog/[slug]/page.tsx'),
-        content: `import { notFound } from 'next/navigation';
-import { BLOG_POSTS } from '@/lib/posts';
+        content: `import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { getAllPosts, getPostBySlug, renderMarkdownToHtml } from '@/lib/posts';
 
 export function generateStaticParams() {
-  return BLOG_POSTS.map((p) => ({ slug: p.slug }));
+  return getAllPosts().map((p) => ({ slug: p.slug }));
+}
+
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await props.params;
+  const post = getPostBySlug(slug);
+  if (!post) return { title: 'Post Not Found' };
+  const canonical = \`https://${domain}/blog/\${post.slug}\`;
+  return {
+    title: \`\${post.title} — ${brand}\`,
+    description: post.description,
+    alternates: { canonical },
+    openGraph: {
+      type: 'article',
+      url: canonical,
+      title: post.title,
+      description: post.description,
+      publishedTime: post.publishedAt,
+      authors: [post.author]
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: post.title,
+      description: post.description
+    }
+  };
 }
 
 export default async function BlogPostPage(props: { params: Promise<{ slug: string }> }) {
   const { slug } = await props.params;
-  const post = BLOG_POSTS.find((p) => p.slug === slug);
+  const post = getPostBySlug(slug);
   if (!post) notFound();
+  const html = renderMarkdownToHtml(post.content);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: post.title,
     datePublished: post.publishedAt,
-    description: post.description
+    author: { '@type': 'Person', name: post.author },
+    description: post.description,
+    url: \`https://${domain}/blog/\${post.slug}\`
   };
   return (
     <article className="mx-auto max-w-3xl px-6 py-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <div className="text-xs text-[#667085]">{post.publishedAt}</div>
-      <h1 className="mt-2 text-3xl font-semibold text-white">{post.title}</h1>
-      <p className="mt-6 text-base leading-relaxed text-[#d4d4d8]">{post.content}</p>
+      <Link href="/blog" className="font-mono text-xs text-[#667085] hover:text-white">← All posts</Link>
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[#667085]">
+        <span className="rounded-full bg-[#10b981]/15 px-2.5 py-0.5 text-[#6ee7b7]">{post.category}</span>
+        <span>{post.publishedAt}</span>
+        <span>· {post.readingTimeMinutes} min read</span>
+        <span>· {post.author}</span>
+      </div>
+      <h1 className="mt-3 text-3xl font-semibold text-white">{post.title}</h1>
+      <p className="mt-2 text-sm text-[#98a1b0]">{post.description}</p>
+      <div className="mt-6" dangerouslySetInnerHTML={{ __html: html }} />
     </article>
   );
 }
 `
       });
-      sitemapAdditions.push('/blog', `/blog/${slug}`);
+      files.push({
+        rel: joinPosix(appRoot, 'blog/[slug]/opengraph-image.tsx'),
+        content: `import { ImageResponse } from 'next/og';
+import { getPostBySlug } from '@/lib/posts';
+
+export const size = { width: 1200, height: 630 };
+export const contentType = 'image/png';
+
+export default async function BlogOgImage(props: { params: Promise<{ slug: string }> }) {
+  const { slug } = await props.params;
+  const post = getPostBySlug(slug);
+  const title = post?.title ?? '${brand} Blog';
+  const badge = \`· \${post?.category ?? 'Engineering'}\`;
+  const footerUrl = \`https://${domain}/blog/\${slug}\`;
+
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: 64,
+          backgroundColor: '#0b0d10',
+          color: '#f4f4f5',
+          fontFamily: 'system-ui, sans-serif'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ fontSize: 24, color: '#10b981', fontWeight: 700 }}>${brand}</div>
+          <div style={{ fontSize: 18, color: '#98a1b0' }}>{badge}</div>
+        </div>
+        <div style={{ fontSize: 56, fontWeight: 700, lineHeight: 1.15 }}>{title}</div>
+        <div style={{ fontSize: 22, color: '#667085', fontFamily: 'monospace' }}>{footerUrl}</div>
+      </div>
+    ),
+    { ...size }
+  );
+}
+`
+      });
+      files.push({
+        rel: joinPosix(appRoot, 'blog/rss.xml/route.ts'),
+        content: `import { getAllPosts } from '@/lib/posts';
+
+function xmlEscape(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export async function GET() {
+  const posts = getAllPosts();
+  const base = 'https://${domain}';
+  const items = posts
+    .map(
+      (p) => \`  <item>
+    <title>\${xmlEscape(p.title)}</title>
+    <link>\${base}/blog/\${xmlEscape(p.slug)}</link>
+    <guid>\${base}/blog/\${xmlEscape(p.slug)}</guid>
+    <description>\${xmlEscape(p.description)}</description>
+    <pubDate>\${new Date(p.publishedAt).toUTCString()}</pubDate>
+  </item>\`
+    )
+    .join('\\n');
+
+  const xml = \`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+  <title>\${xmlEscape('${brand} Blog')}</title>
+  <link>\${base}/blog</link>
+  <description>\${xmlEscape('Product updates and guides from ${brand}.')}</description>
+\${items}
+</channel>
+</rss>
+\`;
+
+  return new Response(xml, {
+    status: 200,
+    headers: { 'content-type': 'application/rss+xml; charset=utf-8' }
+  });
+}
+`
+      });
+      sitemapAdditions.push('/blog', `/blog/${slug}`, '/blog/ai-discoverability-checklist');
+      break;
+    }
+
+    case 'credits':
+    case 'ai':
+    case 'admin': {
+      const bundle = buildAdvancedModuleFiles(moduleName, {
+        brand,
+        domain,
+        appRoot,
+        srcPrefix,
+        hasDb,
+        hasAuth,
+        hasBilling,
+        hasCredits,
+        hasEmail
+      });
+      files.push(...bundle.files);
+      Object.assign(deps, bundle.deps);
+      Object.assign(devDeps, bundle.devDeps);
+      Object.assign(envEntries, bundle.envEntries);
+      warnings.push(...bundle.warnings);
+      humanActions.push(...bundle.humanActions);
+      sitemapAdditions.push(...bundle.sitemapAdditions);
       break;
     }
   }
@@ -2236,7 +3330,7 @@ export default async function BlogPostPage(props: { params: Promise<{ slug: stri
     }
 
     if (moduleName === 'billing' && provider) {
-      const otherPrefixes = ['stripe', 'paddle', 'creem']
+      const otherPrefixes = ['stripe', 'lemonsqueezy', 'paddle', 'creem']
         .filter((p) => p !== provider)
         .filter((p) =>
           Array.from(envRes.existingKeys).some((k) => k.startsWith(`${p.toUpperCase()}_`))

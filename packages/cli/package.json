@@ -1,6 +1,6 @@
 {
   "name": "okship",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "mcpName": "io.github.okship-hq/okship",
   "description": "Agent-native SaaS launch control plane. AI runs init, doctor, deploy, audit, and launch; humans approve auth and high-risk gates.",
   "type": "module",
