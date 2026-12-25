@@ -2,6 +2,8 @@
 
 [![okship MCP server](https://glama.ai/mcp/servers/okship-hq/okship/badges/score.svg)](https://glama.ai/mcp/servers/okship-hq/okship)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-okship-hq-okship-2df6cab0/badge.svg)](https://www.tensorblock.co/mcp/servers/github-okship-hq-okship-2df6cab0)
+
 **Agent-native SaaS launch control plane.** AI runs `init → add → doctor → deploy → audit → launch`. Humans only approve auth, confirmations, and (post-beta) payments.
 
 > Give this prompt to Claude Code, Codex CLI, Cursor, Gemini CLI, or Antigravity:
