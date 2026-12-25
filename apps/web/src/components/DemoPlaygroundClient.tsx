@@ -327,12 +327,22 @@ export function DemoPlaygroundClient() {
               Switch themes and billing providers, click checkout to fire a signed HMAC webhook, stream an AI prompt that meters credits atomically, and inspect live revenue &amp; CSV leads in Founder Admin.
             </p>
           </div>
-          <Link
-            href="/vs/shipfast"
-            className="rounded-xl border border-[#232832] bg-[#111419] px-4 py-2 font-mono-tabular text-xs text-[#d4d4d8] hover:border-[#10b981] hover:text-white"
-          >
-            Compare vs ShipFast →
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href="https://okship-showcase.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-xl bg-[#10b981] px-4 py-2 font-mono-tabular text-xs font-semibold text-[#052e16] hover:bg-[#34d399]"
+            >
+              Open Real Live App (100/100) ↗
+            </a>
+            <Link
+              href="/vs/shipfast"
+              className="rounded-xl border border-[#232832] bg-[#111419] px-4 py-2 font-mono-tabular text-xs text-[#d4d4d8] hover:border-[#10b981] hover:text-white"
+            >
+              Compare vs ShipFast →
+            </Link>
+          </div>
         </div>
 
         {/* Controls Bar */}

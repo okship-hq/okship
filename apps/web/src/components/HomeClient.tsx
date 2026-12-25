@@ -181,11 +181,19 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             >
               $ brew install okship-hq/tap/okship {copiedKey === 'brew' ? '✓' : ''}
             </button>
-            <Link
-              href="/demo"
+            <a
+              href="https://okship-showcase.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
               className="rounded-lg bg-[#10b981] px-3.5 py-2 font-semibold text-[#052e16] transition hover:bg-[#34d399]"
             >
-              Try Live SaaS Demo →
+              Open Live Generated App (100/100) ↗
+            </a>
+            <Link
+              href="/demo"
+              className="rounded-lg border border-[#10b981]/40 bg-[#10b981]/10 px-3 py-2 text-[#6ee7b7] transition hover:border-[#10b981]"
+            >
+              Interactive Playground →
             </Link>
             <Link
               href="/leaderboard"
@@ -199,6 +207,47 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             >
               Try Free Audit →
             </Link>
+          </div>
+        </section>
+
+        {/* Live Dogfooded Showcase Proof */}
+        <section className="mt-14 rounded-2xl border border-[#10b981]/35 bg-[#111419] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="font-mono-tabular text-xs text-[#10b981]">
+                ● REAL DOGFOODED PRODUCTION APP · ZERO MANUAL EDITS · 100/100 AUDIT
+              </div>
+              <h2 className="mt-2 text-xl font-semibold text-white">
+                Don&apos;t trust screenshots — sign up on a real SaaS generated in 1 command
+              </h2>
+              <p className="mt-1.5 max-w-2xl text-sm text-[#98a1b0]">
+                <strong className="text-white">ShipPulse AI</strong> was scaffolded directly by <code className="font-mono-tabular text-[#6ee7b7]">npx okship-hq/cli init --stack ai-saas</code> (68 files, 26 routes) and deployed untouched to Vercel with live Better Auth sign-up, real OpenRouter streaming AI credits, RSS + dynamic PNG OG cards, and a verified <strong className="text-white">100/100 (Grade A)</strong> live audit.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <a
+                href="https://okship-showcase.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl bg-[#10b981] px-4 py-2.5 text-xs font-semibold text-[#052e16] hover:bg-[#34d399]"
+              >
+                Try Live App ↗
+              </a>
+              <a
+                href="https://github.com/okship-hq/showcase"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-xs font-medium text-white hover:border-[#10b981]"
+              >
+                Inspect Generated Code ↗
+              </a>
+              <Link
+                href="/docs/deploy"
+                className="rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 text-xs font-medium text-[#d4d4d8] hover:border-[#10b981] hover:text-white"
+              >
+                10-Min Deploy Guide →
+              </Link>
+            </div>
           </div>
         </section>
 

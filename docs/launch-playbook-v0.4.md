@@ -1,6 +1,10 @@
 # okship v0.4.0 — Data-Backed Multi-Channel Launch Playbook
 
-All metrics below are verified live from Vercel US (`iad1`) on **2026-12-25** using okship's deterministic zero-LLM audit engine (`https://okship.vyrakit.com/mcp`). Live interactive leaderboard: https://okship.vyrakit.com/leaderboard · Interactive 9-module SaaS playground: https://okship.vyrakit.com/demo.
+All metrics below are verified live from Vercel US (`iad1`) on **2026-12-25** using okship's deterministic zero-LLM audit engine (`https://okship.vyrakit.com/mcp`).
+- **Live interactive leaderboard**: https://okship.vyrakit.com/leaderboard
+- **Real dogfooded production app (generated in 1 command, zero manual edits, 100/100 audit, real signup + OpenRouter streaming)**: https://okship-showcase.vercel.app (code: https://github.com/okship-hq/showcase)
+- **Interactive 9-module browser playground**: https://okship.vyrakit.com/demo
+- **10-minute zero-footgun deploy guide**: https://okship.vyrakit.com/docs/deploy
 
 ---
 
