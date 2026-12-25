@@ -134,6 +134,7 @@ export const LLMS_TXT = `# okship
 - [Full Context](https://okship.vyrakit.com/llms-full.txt): Complete documentation in one Markdown file
 
 ## Docs
+- [10-Min Deploy Guide](https://okship.vyrakit.com/docs/deploy.md): Zero-footgun Neon, Better Auth, OAuth, Stripe/Lemon Squeezy & Vercel production checklist
 - [Commands](https://okship.vyrakit.com/docs/commands.md): CLI command reference
 - [MCP Setup](https://okship.vyrakit.com/docs/mcp.md): Local and remote MCP configuration
 - [Audit Scoring](https://okship.vyrakit.com/docs/audit.md): Deterministic 100-point rubric
@@ -177,6 +178,42 @@ npm install -g okship-hq/cli
 `
   },
   {
+    slug: 'deploy',
+    title: '10-Minute Production Deploy Guide',
+    summary: 'Step-by-step zero-footgun guide for Neon Postgres, Better Auth + OAuth, Stripe/Lemon Squeezy webhooks, OpenRouter AI, and Vercel.',
+    markdown: `# 10-Minute Zero-Footgun Production Deploy Guide
+
+## 1. Scaffold in 1 command
+\`\`\`bash
+npx okship-hq/cli init my-saas --brand "My SaaS" --domain "mysaas.com" --stack ai-saas --theme obsidian --provider stripe --json
+cd my-saas && npm install && npm run dev
+\`\`\`
+
+## 2. Connect Neon Postgres & push schema
+\`\`\`bash
+npx okship-hq/cli connect neon --json
+npx okship-hq/cli db setup --json
+npm run db:push
+\`\`\`
+All 10 tables (Better Auth + subscriptions + orders + webhook_events + leads + credit_balances + credit_transactions) push in one command.
+
+## 3. Auth, Magic Links & Vercel trustedOrigins
+- Set \`BETTER_AUTH_SECRET\` (\`openssl rand -hex 32\`) and \`BETTER_AUTH_URL=https://yourdomain.com\` in Vercel.
+- \`okship v0.4.1\` automatically adds \`VERCEL_PROJECT_PRODUCTION_URL\` and \`VERCEL_URL\` to \`trustedOrigins\` and enables signed \`cookieCache\`, preventing \`403 Invalid origin\` and serverless session drops.
+- OAuth callbacks: \`https://yourdomain.com/api/auth/callback/github\` and \`/google\`.
+
+## 4. Billing Webhooks & Automatic AI Credit Grants
+- Stripe one-command setup: \`npx okship-hq/cli billing setup --price-usd 19 --interval month --domain yourdomain.com --json\`
+- Register webhook URL: \`https://yourdomain.com/api/webhooks/billing\`
+- Local signed HMAC test: \`npx okship-hq/cli billing simulate --provider lemonsqueezy --user-id <uid> --url http://127.0.0.1:3000/api/webhooks/billing --json\`
+- Paid orders & active subscriptions automatically grant **+500 credits** (or **+2,000** for $100+ Lifetime Pass), guarded by \`webhook_events\` idempotency.
+
+## 5. Live AI & Founder Admin
+- Set \`OPENROUTER_API_KEY\` (or \`OPENAI_API_KEY\`) and \`ADMIN_EMAILS=you@yourdomain.com\` in Vercel.
+- Deploy & audit: \`npx okship-hq/cli deploy --prod --json && npx okship-hq/cli audit --url https://yourdomain.com --min-score 90 --json\`
+`
+  },
+  {
     slug: 'protocol',
     title: 'Protocol & Human Gates',
     summary: 'Unified JSON envelope, deterministic exit codes, and Human-in-the-Loop approval gates.',
@@ -195,7 +232,7 @@ Every CLI command (\`--json\`), MCP tool (\`structuredContent\`), and HTTP endpo
   "next": [{ "cmd": "okship audit --json", "why": "Verify launch readiness", "auto": true }],
   "warnings": [],
   "error": null,
-  "meta": { "duration_ms": 120, "cli_version": "0.4.0", "dry_run": false }
+  "meta": { "duration_ms": 120, "cli_version": "0.4.1", "dry_run": false }
 }
 \`\`\`
 

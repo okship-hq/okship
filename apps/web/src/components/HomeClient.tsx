@@ -228,7 +228,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3f4654]" />
-                  <span className="ml-2">agent-session · okship v0.4.0</span>
+                  <span className="ml-2">agent-session · okship v0.4.1</span>
                 </div>
                 <span
                   className={

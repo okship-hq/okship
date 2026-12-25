@@ -61,8 +61,18 @@ export interface CreditTransactionRecord {
   createdAt: string;
 }
 
-const memBalances = new Map<string, number>();
-const memTx = new Map<string, CreditTransactionRecord[]>();
+const _g = globalThis as unknown as {
+  __okshipCreditsStore?: {
+    balances: Map<string, number>;
+    tx: Map<string, CreditTransactionRecord[]>;
+  };
+};
+const _store = (_g.__okshipCreditsStore ??= {
+  balances: new Map<string, number>(),
+  tx: new Map<string, CreditTransactionRecord[]>()
+});
+const memBalances = _store.balances;
+const memTx = _store.tx;
 
 function ensureMem(userId: string): number {
   if (!memBalances.has(userId)) {
@@ -241,8 +251,18 @@ export interface CreditTransactionRecord {
   createdAt: string;
 }
 
-const memBalances = new Map<string, number>();
-const memTx = new Map<string, CreditTransactionRecord[]>();
+const _g = globalThis as unknown as {
+  __okshipCreditsStore?: {
+    balances: Map<string, number>;
+    tx: Map<string, CreditTransactionRecord[]>;
+  };
+};
+const _store = (_g.__okshipCreditsStore ??= {
+  balances: new Map<string, number>(),
+  tx: new Map<string, CreditTransactionRecord[]>()
+});
+const memBalances = _store.balances;
+const memTx = _store.tx;
 
 function ensureMem(userId: string): number {
   if (!memBalances.has(userId)) {
@@ -742,18 +762,42 @@ ${authImport}${dbImports}
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+interface DevStore {
+  leads: Array<{ id: string; email: string; source: string; createdAt: string }>;
+  orders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: string }>;
+  webhookIds: Set<string>;
+}
+
+function getDevStore(): DevStore {
+  const g = globalThis as unknown as { __okshipDevData?: DevStore };
+  return (g.__okshipDevData ??= { leads: [], orders: [], webhookIds: new Set<string>() });
+}
+
 export async function GET(req: NextRequest) {
-${authCheck}${dbQueryBlock}  if (req.nextUrl.searchParams.get('format') === 'csv') {
-    return new Response('email,source,created_at\\n', {
+${authCheck}${dbQueryBlock}  const dev = getDevStore();
+  if (req.nextUrl.searchParams.get('format') === 'csv') {
+    const csvLines = [
+      'email,source,created_at',
+      ...dev.leads.map((l) => \`"\${l.email.replace(/"/g, '""')}","\${l.source}","\${l.createdAt}"\`)
+    ];
+    return new Response(csvLines.join('\\n') + '\\n', {
       status: 200,
       headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="leads.csv"' }
     });
   }
+  const devRev = dev.orders.reduce((sum, o) => sum + Number(o.amountUsd || 0), 0);
   return NextResponse.json({
     persisted: false,
-    kpis: { users: 0, active_subscriptions: 0, orders: 0, revenue_usd: '0.00', leads: 0, webhook_events: 0 },
-    recent_leads: [],
-    recent_orders: []
+    kpis: {
+      users: 1,
+      active_subscriptions: dev.orders.length > 0 ? 1 : 0,
+      orders: dev.orders.length,
+      revenue_usd: devRev.toFixed(2),
+      leads: dev.leads.length,
+      webhook_events: dev.webhookIds.size
+    },
+    recent_leads: dev.leads,
+    recent_orders: dev.orders
   });
 }
 `
@@ -762,11 +806,15 @@ ${authCheck}${dbQueryBlock}  if (req.nextUrl.searchParams.get('format') === 'csv
     const grantImports =
       ctx.hasDb && ctx.hasCredits
         ? `import { eq } from 'drizzle-orm';\nimport { getDb, isDbConfigured } from '@/db';\nimport { user } from '@/db/schema';\nimport { grantCredits } from '@/lib/credits';\n`
-        : '';
+        : ctx.hasCredits
+          ? `import { grantCredits } from '@/lib/credits';\n`
+          : '';
     const grantBody =
       ctx.hasDb && ctx.hasCredits
-        ? `  if (!isDbConfigured()) {\n    return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 503 });\n  }\n  const found = await getDb().select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1);\n  if (!found[0]) {\n    return NextResponse.json({ error: \`No user found with email \${email}\` }, { status: 404 });\n  }\n  const res = await grantCredits(found[0].id, amount, reason);\n  return NextResponse.json({ ok: true, email, balance: res.balance });`
-        : `  return NextResponse.json({ error: 'Install db and credits modules to grant credits.' }, { status: 400 });`;
+        ? `  if (!isDbConfigured()) {\n    const targetId = (body.userId ?? email).trim();\n    const res = await grantCredits(targetId, amount, reason);\n    return NextResponse.json({ ok: true, persisted: false, email, balance: res.balance });\n  }\n  const found = await getDb().select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1);\n  if (!found[0]) {\n    return NextResponse.json({ error: \`No user found with email \${email}\` }, { status: 404 });\n  }\n  const res = await grantCredits(found[0].id, amount, reason);\n  return NextResponse.json({ ok: true, persisted: true, email, balance: res.balance });`
+        : ctx.hasCredits
+          ? `  const res = await grantCredits((body.userId ?? email).trim(), amount, reason);\n  return NextResponse.json({ ok: true, persisted: false, email, balance: res.balance });`
+          : `  return NextResponse.json({ error: 'Install credits module (okship add credits --json) to grant credits.' }, { status: 400 });`;
 
     files.push({
       rel: joinPosix(ctx.appRoot, 'api/admin/credits/route.ts'),
@@ -777,7 +825,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-${authCheck}  const body = (await req.json().catch(() => ({}))) as { email?: string; amount?: number; reason?: string };
+${authCheck}  const body = (await req.json().catch(() => ({}))) as { email?: string; userId?: string; amount?: number; reason?: string };
   const email = (body.email ?? '').trim().toLowerCase();
   const amount = Number(body.amount ?? 0);
   const reason = (body.reason ?? 'admin.grant').slice(0, 80);
@@ -868,8 +916,8 @@ export function AdminGrantCreditsForm() {
       : '';
     const adminDataLoad = ctx.hasDb
       ? `  let kpis = { users: 0, activeSubs: 0, orders: 0, revenueUsd: '0.00', leads: 0, webhooks: 0 };
-  let recentLeads: Array<{ id: string; email: string; source: string; createdAt: Date }> = [];
-  let recentOrders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: Date }> = [];
+  let recentLeads: Array<{ id: string; email: string; source: string; createdAt: Date | string }> = [];
+  let recentOrders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: Date | string }> = [];
   if (isDbConfigured()) {
     const db = getDb();
     const [uCnt, sCnt, oCnt, rRow, lCnt, wCnt, rLeads, rOrders] = await Promise.all([
@@ -892,8 +940,30 @@ export function AdminGrantCreditsForm() {
     };
     recentLeads = rLeads;
     recentOrders = rOrders;
+  } else {
+    const g = globalThis as unknown as {
+      __okshipDevData?: {
+        leads: Array<{ id: string; email: string; source: string; createdAt: string }>;
+        orders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: string }>;
+        webhookIds: Set<string>;
+      };
+    };
+    const dev = g.__okshipDevData;
+    if (dev) {
+      const devRev = dev.orders.reduce((s, o) => s + Number(o.amountUsd || 0), 0);
+      kpis = {
+        users: 1,
+        activeSubs: dev.orders.length > 0 ? 1 : 0,
+        orders: dev.orders.length,
+        revenueUsd: devRev.toFixed(2),
+        leads: dev.leads.length,
+        webhooks: dev.webhookIds.size
+      };
+      recentLeads = dev.leads;
+      recentOrders = dev.orders;
+    }
   }\n`
-      : `  const kpis = { users: 0, activeSubs: 0, orders: 0, revenueUsd: '0.00', leads: 0, webhooks: 0 };\n  const recentLeads: Array<{ id: string; email: string; source: string; createdAt: Date }> = [];\n  const recentOrders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: Date }> = [];\n`;
+      : `  const kpis = { users: 0, activeSubs: 0, orders: 0, revenueUsd: '0.00', leads: 0, webhooks: 0 };\n  const recentLeads: Array<{ id: string; email: string; source: string; createdAt: Date | string }> = [];\n  const recentOrders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: Date | string }> = [];\n`;
 
     files.push({
       rel: joinPosix(ctx.appRoot, 'admin/page.tsx'),

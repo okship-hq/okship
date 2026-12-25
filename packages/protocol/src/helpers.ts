@@ -9,7 +9,7 @@ import {
   type NextAction
 } from './schemas.js';
 
-export const CLI_VERSION = '0.4.0';
+export const CLI_VERSION = '0.4.1';
 
 export function makeId(prefix: string): string {
   const bytes = crypto.randomBytes(8).toString('hex');

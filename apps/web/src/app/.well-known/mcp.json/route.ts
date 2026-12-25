@@ -4,7 +4,7 @@ export function GET() {
   return NextResponse.json(
     {
       name: 'io.github.okship-hq/okship',
-      version: '0.4.0',
+      version: '0.4.1',
       description: 'Agent-native SaaS launch control plane.',
       registry_manifest: 'https://github.com/okship-hq/okship/blob/main/server.json',
       local: {
@@ -12,7 +12,7 @@ export function GET() {
         npx: 'npx -y okship-hq/cli mcp',
         homebrew: 'brew install okship-hq/tap/okship',
         npm_global: 'npm install -g okship-hq/cli',
-        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz',
+        tarball: 'https://github.com/okship-hq/okship/releases/download/v0.4.1/okship-0.4.1.tgz',
         command: 'npx',
         args: ['-y', 'okship-hq/cli', 'mcp']
       },

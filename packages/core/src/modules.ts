@@ -137,7 +137,8 @@ function writeRelSafe(
 function mergePackageDeps(
   cwd: string,
   deps: Record<string, string>,
-  devDeps: Record<string, string>
+  devDeps: Record<string, string>,
+  scripts?: Record<string, string>
 ): { depsAdded: Record<string, string>; devDepsAdded: Record<string, string> } {
   const pkgPath = path.join(cwd, 'package.json');
   const depsAdded: Record<string, string> = {};
@@ -145,12 +146,19 @@ function mergePackageDeps(
   if (!fs.existsSync(pkgPath)) return { depsAdded, devDepsAdded };
 
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+    scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
   };
+  pkg.scripts = pkg.scripts ?? {};
   pkg.dependencies = pkg.dependencies ?? {};
   pkg.devDependencies = pkg.devDependencies ?? {};
 
+  for (const [k, v] of Object.entries(scripts ?? {})) {
+    if (!pkg.scripts[k]) {
+      pkg.scripts[k] = v;
+    }
+  }
   for (const [k, v] of Object.entries(deps)) {
     if (!pkg.dependencies[k]) {
       pkg.dependencies[k] = v;
@@ -240,6 +248,7 @@ export function installModule(
   const warnings: string[] = [];
   const deps: Record<string, string> = {};
   const devDeps: Record<string, string> = {};
+  const scriptsToAdd: Record<string, string> = {};
   const envEntries: Record<string, string> = {};
   const envLocalDefaults: Record<string, string> = {};
   const humanActions: string[] = [];
@@ -653,8 +662,15 @@ export function FeaturesTabs() {
         : '';
       files.push({
         rel: joinPosix(appRoot, 'api/leads/route.ts'),
-        content: `import { NextRequest, NextResponse } from 'next/server';
-${leadsDbImport}
+        content: `import crypto from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
+${hasDb ? `import { getDb, isDbConfigured } from '@/db';\nimport { leads } from '@/db/schema';\n` : ''}
+interface DevLeadStore {
+  leads: Array<{ id: string; email: string; source: string; createdAt: string }>;
+  orders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: string }>;
+  webhookIds: Set<string>;
+}
+
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { email?: string; source?: string };
   const email = (body.email ?? '').trim().toLowerCase();
@@ -662,10 +678,15 @@ export async function POST(req: NextRequest) {
   if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
     return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 });
   }
-${leadsDbSave}  return NextResponse.json({
+${leadsDbSave}  const g = globalThis as unknown as { __okshipDevData?: DevLeadStore };
+  const dev = (g.__okshipDevData ??= { leads: [], orders: [], webhookIds: new Set<string>() });
+  if (!dev.leads.some((l) => l.email === email)) {
+    dev.leads.unshift({ id: \`lead_\${crypto.randomBytes(6).toString('hex')}\`, email, source, createdAt: new Date().toISOString() });
+  }
+  return NextResponse.json({
     ok: true,
     persisted: false,
-    message: 'Captured (connect DATABASE_URL to persist leads in Postgres).'
+    message: 'Captured in preview ledger (add DATABASE_URL to persist in Postgres).'
   });
 }
 `
@@ -679,12 +700,47 @@ import Link from 'next/link';
 import { CheckoutButton } from '@/components/CheckoutButton';
 import { LeadCaptureForm } from '@/components/LeadCaptureForm';
 
+export function HeroPreviewCard() {
+  return (
+    <div className="mx-auto mt-12 max-w-4xl px-6">
+      <div className="${t.surface} overflow-hidden p-0 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-current/10 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#ef4444]/80" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#f59e0b]/80" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#10b981]/80" />
+            <span className="ml-2 font-mono ${t.subtle}">${domain}/dashboard</span>
+          </div>
+          <span className="${t.pill}">100/100 Audit Ready</span>
+        </div>
+        <div className="grid gap-4 p-6 text-left md:grid-cols-3">
+          <div className="${t.card} p-4">
+            <div className="text-[11px] uppercase tracking-wider ${t.subtle}">AI Credits Ledger</div>
+            <div className="mt-1 font-mono text-2xl font-semibold ${t.heading}">525 cr</div>
+            <div className="mt-2 text-xs ${t.accentText}">✓ Atomic SQL decrement · +500 via webhook</div>
+          </div>
+          <div className="${t.card} p-4">
+            <div className="text-[11px] uppercase tracking-wider ${t.subtle}">Auth &amp; Sessions</div>
+            <div className="mt-1 text-base font-semibold ${t.heading}">Magic Link + OAuth</div>
+            <div className="mt-2 text-xs ${t.muted}">Better Auth + Drizzle Postgres + cookieCache</div>
+          </div>
+          <div className="${t.cardHi} p-4">
+            <div className="text-[11px] uppercase tracking-wider ${t.accentText}">AI Discovery</div>
+            <div className="mt-1 font-mono text-2xl font-semibold ${t.heading}">25 / 25</div>
+            <div className="mt-2 text-xs ${t.muted}">llms.txt · Markdown · JSON-LD · RSS + OG</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SocialProofBar() {
   const badges = ['Next.js 16', 'Drizzle + Neon Postgres', 'Better Auth + Magic Links', '4 Billing Providers', 'AI Credits + Streaming', 'llms.txt Ready'];
   return (
-    <section className="mx-auto max-w-5xl px-6 py-6">
-      <div className="flex flex-wrap items-center justify-center gap-3 text-xs ${t.subtle}">
-        <span className="font-medium uppercase tracking-wider">Built on:</span>
+    <section className="mx-auto max-w-5xl px-6 py-8">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 text-xs ${t.subtle}">
+        <span className="font-medium uppercase tracking-wider">Production stack:</span>
         {badges.map((b) => (
           <span key={b} className="${t.pill}">
             {b}
@@ -697,11 +753,11 @@ export function SocialProofBar() {
 
 export function ProblemSolutionSection() {
   return (
-    <section className="mx-auto grid max-w-5xl gap-4 px-6 py-12 md:grid-cols-2">
+    <section className="mx-auto grid max-w-5xl gap-5 px-6 py-12 md:grid-cols-2">
       <div className="${t.card}">
         <div className="text-xs font-semibold uppercase tracking-wider ${t.subtle}">The Old Way</div>
-        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Days of boilerplate glue</h3>
-        <ul className="mt-3 space-y-2 text-sm ${t.muted}">
+        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Weeks lost to boilerplate glue</h3>
+        <ul className="mt-4 space-y-2.5 text-sm ${t.muted}">
           <li>• Hand-wiring auth tables, magic links, and OAuth callbacks</li>
           <li>• Debugging webhook signatures, credit race conditions, and duplicate rows</li>
           <li>• Shipping without llms.txt, RSS/OG cards, security headers, or refund policies</li>
@@ -709,10 +765,10 @@ export function ProblemSolutionSection() {
       </div>
       <div className="${t.cardHi}">
         <div className="text-xs font-semibold uppercase tracking-wider ${t.accentText}">With ${brand}</div>
-        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Launch-ready in one command</h3>
-        <ul className="mt-3 space-y-2 text-sm ${t.muted}">
+        <h3 className="mt-2 text-lg font-semibold ${t.heading}">Launch-ready in one afternoon</h3>
+        <ul className="mt-4 space-y-2.5 text-sm ${t.muted}">
           <li>• Canonical Postgres schema + Email, Magic Link &amp; OAuth sign-in</li>
-          <li>• Verified webhooks, atomic AI credits ledger, and Founder Admin</li>
+          <li>• Verified webhooks that auto-grant credits + atomic AI metering + Founder Admin</li>
           <li>• Audited for SEO, AI crawlers, Markdown negotiation, and MoR review</li>
         </ul>
       </div>
@@ -722,15 +778,16 @@ export function ProblemSolutionSection() {
 
 export function FeaturesGrid() {
   const items = [
-    { title: 'Auth & Postgres wired', desc: 'Better Auth 4-table schema, magic links, email + OAuth login, and Drizzle Postgres ready on day one.' },
-    { title: 'Real billing & AI credits', desc: 'Subscriptions, one-time lifetime passes, HMAC-verified webhooks, atomic credit ledger, and streaming AI.' },
-    { title: 'AI-discoverable & compliant', desc: 'Includes Markdown blog, RSS, per-post OG images, llms.txt, JSON-LD, plus Privacy, Terms, and Refund pages.' }
+    { num: '01', title: 'Auth & Postgres wired', desc: 'Better Auth 4-table schema, passwordless magic links, OAuth, cookieCache, and Drizzle Postgres ready on day one.' },
+    { num: '02', title: 'Billing + atomic AI credits', desc: 'Subscriptions, one-time lifetime passes, HMAC-verified webhooks that auto-grant credits, and streaming AI.' },
+    { num: '03', title: 'AI-discoverable & compliant', desc: 'Includes Markdown blog, RSS 2.0, dynamic PNG OG cards, llms.txt, JSON-LD, plus Privacy, Terms, and Refund pages.' }
   ];
   return (
-    <section className="mx-auto grid max-w-5xl gap-4 px-6 py-14 md:grid-cols-3">
+    <section className="mx-auto grid max-w-5xl gap-5 px-6 py-14 md:grid-cols-3">
       {items.map((item) => (
         <div key={item.title} className="${t.card}">
-          <h3 className="text-base font-semibold ${t.heading}">{item.title}</h3>
+          <div className="font-mono text-xs font-semibold ${t.accentText}">{item.num}</div>
+          <h3 className="mt-2 text-base font-semibold ${t.heading}">{item.title}</h3>
           <p className="mt-2 text-sm leading-relaxed ${t.muted}">{item.desc}</p>
         </div>
       ))}
@@ -743,10 +800,35 @@ export function PricingSection() {
   const priceLabel = annual ? '$15/mo' : '$19/mo';
   const subLabel = annual ? 'Billed $180/year (save 20%)' : 'Billed monthly · cancel anytime';
 
+  const starterFeatures = [
+    '25 free starter AI credits',
+    'Email, Magic Link & OAuth login',
+    'Streaming AI workspace access',
+    'Markdown blog & RSS feed',
+    'Community support'
+  ];
+  const proFeatures = [
+    '500 AI credits auto-granted on billing',
+    'Priority streaming LLM access',
+    'Instant HMAC webhook activation',
+    'Self-serve Customer Billing Portal',
+    'Email receipt & priority support'
+  ];
+  const lifetimeFeatures = [
+    '2,000 AI credits granted immediately',
+    'Pay once — zero recurring fees',
+    'All future Pro features included',
+    'Founder Admin & CSV leads export',
+    'Direct founder onboarding support'
+  ];
+
   return (
     <section id="pricing" className="mx-auto max-w-5xl px-6 py-16">
-      <h2 className="text-center text-3xl font-semibold ${t.heading}">Simple pricing</h2>
-      <p className="mt-2 text-center text-sm ${t.muted}">Start free, subscribe monthly/yearly, or pay once for lifetime access.</p>
+      <div className="text-center">
+        <span className="${t.pill}">Transparent Pricing</span>
+        <h2 className="mt-3 text-3xl font-semibold ${t.heading}">Simple, predictable plans</h2>
+        <p className="mt-2 text-sm ${t.muted}">Start free, subscribe monthly/yearly, or pay once for lifetime access.</p>
+      </div>
       <div className="mt-6 flex justify-center">
         <div className="${t.toggleWrap}">
           <button type="button" onClick={() => setAnnual(false)} className={annual ? '${t.toggleOff}' : '${t.toggleOn}'}>
@@ -757,69 +839,99 @@ export function PricingSection() {
           </button>
         </div>
       </div>
-      <div className="mt-8 grid gap-4 md:grid-cols-3">
+      <div className="mt-8 grid gap-5 md:grid-cols-3">
         <div className="${t.card} flex flex-col justify-between">
           <div>
-            <div className="text-sm ${t.muted}">Starter</div>
-            <div className="mt-2 text-3xl font-semibold ${t.heading}">$0</div>
-            <p className="mt-1 text-xs ${t.subtle}">Free forever</p>
-            <p className="mt-3 text-sm ${t.muted}">Try the core workflow free with 25 starter AI credits and magic-link or OAuth sign-in.</p>
+            <div className="text-sm font-medium ${t.muted}">Starter</div>
+            <div className="mt-2 text-4xl font-semibold tracking-tight ${t.heading}">$0</div>
+            <p className="mt-1 text-xs ${t.subtle}">Free forever · no card required</p>
+            <ul className="mt-5 space-y-2.5 text-xs ${t.muted}">
+              {starterFeatures.map((f) => (
+                <li key={f} className="flex items-start gap-2">
+                  <span className="${t.accentText} font-bold">✓</span>
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <Link href="/login" className="mt-6 inline-block text-center ${t.ghostBtn}">
+          <Link href="/login" className="mt-7 inline-block text-center ${t.ghostBtn}">
             Get Started Free
           </Link>
         </div>
         <div className="${t.cardHi} flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-sm">
-              <span className="font-medium ${t.accentText}">Pro</span>
+              <span className="font-semibold ${t.accentText}">Pro</span>
               <span className="${t.pill}">Most Popular</span>
             </div>
-            <div className="mt-2 text-3xl font-semibold ${t.heading}">{priceLabel}</div>
+            <div className="mt-2 text-4xl font-semibold tracking-tight ${t.heading}">{priceLabel}</div>
             <p className="mt-1 text-xs ${t.subtle}">{subLabel}</p>
-            <p className="mt-3 text-sm ${t.muted}">Unlimited usage, webhook-synced access, monthly credit top-ups, and self-serve billing portal.</p>
+            <ul className="mt-5 space-y-2.5 text-xs ${t.muted}">
+              {proFeatures.map((f) => (
+                <li key={f} className="flex items-start gap-2">
+                  <span className="${t.accentText} font-bold">✓</span>
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ul>
           </div>
           <CheckoutButton
             label={annual ? 'Upgrade Yearly ($180/yr)' : 'Upgrade to Pro'}
             mode="subscription"
-            className="mt-6 w-full ${t.accentBtn}"
+            className="mt-7 w-full ${t.accentBtn}"
           />
         </div>
         <div className="${t.card} flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-sm">
-              <span className="font-medium ${t.heading}">Lifetime Pass</span>
+              <span className="font-semibold ${t.heading}">Lifetime Pass</span>
               <span className="${t.pill}">One-Time</span>
             </div>
-            <div className="mt-2 text-3xl font-semibold ${t.heading}">$149</div>
-            <p className="mt-1 text-xs ${t.subtle}">Pay once · no recurring fee</p>
-            <p className="mt-3 text-sm ${t.muted}">All Pro features forever plus 2,000 starter AI credits and priority founder support.</p>
+            <div className="mt-2 text-4xl font-semibold tracking-tight ${t.heading}">$149</div>
+            <p className="mt-1 text-xs ${t.subtle}">Pay once · own forever</p>
+            <ul className="mt-5 space-y-2.5 text-xs ${t.muted}">
+              {lifetimeFeatures.map((f) => (
+                <li key={f} className="flex items-start gap-2">
+                  <span className="${t.accentText} font-bold">✓</span>
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ul>
           </div>
           <CheckoutButton
             label="Buy Lifetime Pass"
             mode="payment"
-            className="mt-6 w-full ${t.ghostBtn}"
+            className="mt-7 w-full ${t.ghostBtn}"
           />
         </div>
       </div>
+      <p className="mt-6 text-center text-xs ${t.subtle}">
+        Instant HMAC-verified activation · Self-serve billing portal · 14-day refund policy
+      </p>
     </section>
   );
 }
 
 export function TestimonialsSection() {
   const quotes = [
-    { quote: 'Replaced two weekends of auth and webhook debugging with one clean scaffold.', author: 'Alex Rivera', role: 'Indie Maker' },
-    { quote: 'Our payment processor approved our compliance checklist on the very first review.', author: 'Maya Chen', role: 'Founder, SaaS Studio' },
-    { quote: 'AI search crawlers actually read our llms.txt and Markdown docs out of the box.', author: 'Jordan Brooks', role: 'Solo Developer' }
+    { initials: 'AR', quote: 'Replaced two weekends of auth and webhook debugging with one clean, inspectable scaffold.', author: 'Alex Rivera', role: 'Indie Maker' },
+    { initials: 'MC', quote: 'Our payment processor approved our compliance checklist on the very first review.', author: 'Maya Chen', role: 'Founder, SaaS Studio' },
+    { initials: 'JB', quote: 'AI search crawlers actually read our llms.txt and Markdown docs out of the box.', author: 'Jordan Brooks', role: 'Solo Developer' }
   ];
   return (
     <section className="mx-auto max-w-5xl px-6 py-12">
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-5 md:grid-cols-3">
         {quotes.map((q) => (
-          <figure key={q.author} className="${t.card}">
+          <figure key={q.author} className="${t.card} flex flex-col justify-between">
             <blockquote className="text-sm leading-relaxed ${t.heading}">&ldquo;{q.quote}&rdquo;</blockquote>
-            <figcaption className="mt-4 text-xs ${t.subtle}">
-              <span className="font-medium ${t.heading}">{q.author}</span> · {q.role}
+            <figcaption className="mt-5 flex items-center gap-3 text-xs ${t.subtle}">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-current/20 font-mono text-[11px] font-semibold ${t.accentText}">
+                {q.initials}
+              </span>
+              <div>
+                <div className="font-medium ${t.heading}">{q.author}</div>
+                <div>{q.role}</div>
+              </div>
             </figcaption>
           </figure>
         ))}
@@ -833,7 +945,7 @@ export function CtaSection() {
     <section className="mx-auto max-w-3xl px-6 py-14 text-center">
       <div className="${t.surface}">
         <h2 className="text-2xl font-semibold ${t.heading}">Ready to launch with ${brand}?</h2>
-        <p className="mt-2 text-sm ${t.muted}">Get product updates or jump straight into your workspace.</p>
+        <p className="mt-2 text-sm ${t.muted}">Join the early-access list or open your live workspace right now.</p>
         <LeadCaptureForm source="cta" />
       </div>
     </section>
@@ -843,13 +955,13 @@ export function CtaSection() {
 export function FaqSection() {
   const faqs = [
     { q: 'Can I cancel anytime?', a: 'Yes — open the billing portal directly from your dashboard to cancel or change plans in one click.' },
-    { q: 'What happens after I upgrade?', a: 'A signed webhook updates your subscription row idempotently in Postgres and unlocks Pro immediately.' },
+    { q: 'What happens after I upgrade?', a: 'A signed webhook updates your subscription row idempotently in Postgres and automatically grants bonus AI credits.' },
     { q: 'How do AI credits work?', a: 'Every new account starts with 25 free credits. Each generation deducts 1 credit atomically in Postgres and you can top up anytime.' },
     { q: 'How do I get support?', a: 'Email support@${domain} and we respond within 24 hours.' }
   ];
   return (
     <section className="mx-auto max-w-3xl px-6 py-16">
-      <h2 className="text-center text-2xl font-semibold ${t.heading}">FAQ</h2>
+      <h2 className="text-center text-2xl font-semibold ${t.heading}">Frequently Asked Questions</h2>
       <div className="mt-6 space-y-3">
         {faqs.map((f) => (
           <details key={f.q} className="${t.card} p-5 group">
@@ -857,7 +969,7 @@ export function FaqSection() {
               <span>{f.q}</span>
               <span className="${t.subtle} transition group-open:rotate-45">+</span>
             </summary>
-            <p className="mt-2 text-sm ${t.muted}">{f.a}</p>
+            <p className="mt-2 text-sm leading-relaxed ${t.muted}">{f.a}</p>
           </details>
         ))}
       </div>
@@ -898,6 +1010,7 @@ import {
   CtaSection,
   FaqSection,
   FeaturesGrid,
+  HeroPreviewCard,
   PricingSection,
   ProblemSolutionSection,
   SocialProofBar,
@@ -907,37 +1020,50 @@ import { FeaturesTabs } from '@/components/ui/FeaturesTabs';
 
 export default function HomePage() {
   return (
-    <div className="${t.page}">
-      <header className="${t.header}">
+    <div className="${t.page} relative overflow-x-clip">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[420px] ${
+          isLight
+            ? 'bg-[radial-gradient(ellipse_at_top,rgba(5,150,105,0.10),transparent_65%)]'
+            : 'bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.16),transparent_65%)]'
+        }"
+      />
+      <header className="sticky top-0 z-40 ${t.header}">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
-          <span className="font-mono text-sm font-semibold">${brand}</span>
-          <div className="flex items-center gap-4 text-xs ${t.muted}">
+          <Link href="/" className="flex items-center gap-2 font-mono text-sm font-semibold">
+            <span className="inline-block h-2 w-2 rounded-full bg-[#10b981]" />
+            <span>${brand}</span>
+          </Link>
+          <div className="flex items-center gap-5 text-xs ${t.muted}">
             <Link href="/pricing" className="hover:underline">Pricing</Link>
             <Link href="/blog" className="hover:underline">Blog</Link>
-            <Link href="/login" className="${t.accentBtn} px-3 py-1.5 text-xs">
+            <Link href="/dashboard" className="hidden hover:underline sm:inline">Workspace</Link>
+            <Link href="/login" className="${t.accentBtn} px-3.5 py-1.5 text-xs">
               Sign In
             </Link>
           </div>
         </div>
       </header>
-      <main>
-        <section className="mx-auto max-w-4xl px-6 pb-8 pt-20 text-center">
-          <div className="mb-4 flex justify-center">
+      <main className="relative">
+        <section className="mx-auto max-w-4xl px-6 pb-4 pt-16 text-center sm:pt-24">
+          <div className="mb-5 flex justify-center">
             <span className="${t.pill}">Theme: ${theme} · AI-Discoverable SaaS</span>
           </div>
           <h1 className="text-4xl font-semibold tracking-tight ${t.heading} sm:text-6xl">${brand}</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg ${t.muted}">
-            Ship faster with an AI-discoverable, compliance-ready SaaS built on Next.js, Better Auth, and Postgres.
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed ${t.muted} sm:text-lg">
+            Ship faster with an AI-discoverable, compliance-ready SaaS built on Next.js 16, Better Auth, Postgres, atomic AI credits, and signed billing webhooks.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link href="/login" className="${t.accentBtn} px-6 py-3">
-              Get Started
+              Launch Workspace →
             </Link>
             <Link href="/pricing" className="${t.ghostBtn} px-6 py-3">
               View Pricing
             </Link>
           </div>
         </section>
+        <HeroPreviewCard />
         <SocialProofBar />
         <ProblemSolutionSection />
         <FeaturesTabs />
@@ -949,8 +1075,8 @@ export default function HomePage() {
       </main>
       <footer className="${t.footer} py-8">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 text-xs ${t.subtle}">
-          <span>${brand}</span>
-          <div className="flex gap-5">
+          <span>${brand} · Built with okship</span>
+          <div className="flex flex-wrap gap-5">
             <Link href="/privacy" className="hover:underline">Privacy</Link>
             <Link href="/terms" className="hover:underline">Terms</Link>
             <Link href="/refund" className="hover:underline">Refund</Link>
@@ -972,6 +1098,8 @@ export default function HomePage() {
       deps['drizzle-orm'] = '^0.45.2';
       deps['@neondatabase/serverless'] = '^1.0.0';
       devDeps['drizzle-kit'] = '^0.31.0';
+      scriptsToAdd['db:push'] = 'drizzle-kit push';
+      scriptsToAdd['db:studio'] = 'drizzle-kit studio';
       envEntries['DATABASE_URL'] = 'postgresql://user:password@host/dbname?sslmode=require';
       files.push({
         rel: 'drizzle.config.ts',
@@ -1166,10 +1294,39 @@ import { magicLink } from 'better-auth/plugins';
 ${authDbBlock}
 const fallbackSecret = crypto.createHash('sha256').update(process.cwd() + ':dev-auth').digest('hex');
 
+function resolveBaseUrl(): string {
+  if (process.env.BETTER_AUTH_URL) return process.env.BETTER_AUTH_URL;
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return \`https://\${process.env.VERCEL_PROJECT_PRODUCTION_URL}\`;
+  if (process.env.VERCEL_URL) return \`https://\${process.env.VERCEL_URL}\`;
+  return 'http://localhost:3000';
+}
+
+function resolveTrustedOrigins(baseURL: string): string[] {
+  const candidates = [
+    baseURL,
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    process.env.VERCEL_URL ? \`https://\${process.env.VERCEL_URL}\` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? \`https://\${process.env.VERCEL_PROJECT_PRODUCTION_URL}\` : '',
+    ...(process.env.TRUSTED_ORIGINS ?? '').split(',')
+  ]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Array.from(new Set(candidates));
+}
+
 export function createAuth() {
+  const baseURL = resolveBaseUrl();
   return betterAuth({
     secret: process.env.BETTER_AUTH_SECRET || fallbackSecret,
-    baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
+    baseURL,
+    trustedOrigins: resolveTrustedOrigins(baseURL),
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 60 * 60 * 24
+      }
+    },
 ${dbOption}    emailAndPassword: { enabled: true },
     plugins: [
       magicLink({
@@ -1899,6 +2056,8 @@ export default async function DashboardPage() {
     }
   ];
 
+  const readyCount = checklist.filter((c) => c.ready).length;
+
   return (
     <main className="mx-auto max-w-4xl px-6 py-10">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#232832] pb-5">
@@ -1908,9 +2067,42 @@ export default async function DashboardPage() {
         </div>
         <div className="flex items-center gap-3">
           <Link href="/pricing" className="text-xs text-[#98a1b0] hover:text-white">Pricing</Link>
+          <Link href="/admin" className="text-xs text-[#98a1b0] hover:text-white">Admin</Link>
           <AccountMenu email={session.user.email} name={session.user.name} />
         </div>
       </header>
+
+      <section className="mt-6 grid gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-[#232832] bg-[#111419] p-4">
+          <div className="text-[11px] uppercase tracking-wider text-[#667085]">Signed In</div>
+          <div className="mt-1 truncate text-sm font-semibold text-white">{session.user.name || session.user.email}</div>
+          <div className="mt-1 truncate font-mono text-[11px] text-[#6ee7b7]">{session.user.email}</div>
+        </div>
+        <div className="rounded-2xl border border-[#232832] bg-[#111419] p-4">
+          <div className="text-[11px] uppercase tracking-wider text-[#667085]">Launch Readiness</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-white">{readyCount} / {checklist.length} ready</div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#232832]">
+            <div
+              className="h-full rounded-full bg-[#10b981]"
+              style={{ width: \`\${Math.round((readyCount / checklist.length) * 100)}%\` }}
+            />
+          </div>
+        </div>
+        <div className="rounded-2xl border border-[#232832] bg-[#111419] p-4">
+          <div className="text-[11px] uppercase tracking-wider text-[#667085]">Quick Links</div>
+          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+            <Link href="/pricing" className="rounded-lg border border-[#232832] px-2.5 py-1 text-[#d4d4d8] hover:border-[#10b981]">
+              Upgrade
+            </Link>
+            <Link href="/blog" className="rounded-lg border border-[#232832] px-2.5 py-1 text-[#d4d4d8] hover:border-[#10b981]">
+              Blog
+            </Link>
+            <Link href="/admin" className="rounded-lg border border-[#232832] px-2.5 py-1 text-[#d4d4d8] hover:border-[#10b981]">
+              Admin
+            </Link>
+          </div>
+        </div>
+      </section>
 
       <DashboardBillingBar />
       <DashboardWorkspaceExtras />
@@ -2496,9 +2688,9 @@ export function normalizeWebhookEvent(
 
       const entDbCode = hasDb
         ? `import crypto from 'node:crypto';
-import { desc, eq, or } from 'drizzle-orm';
+import { desc, eq, or, sql } from 'drizzle-orm';
 import { getDb, isDbConfigured } from '@/db';
-import { orders, subscriptions, user, webhookEvents } from '@/db/schema';
+import { creditBalances, creditTransactions, orders, subscriptions, user, webhookEvents } from '@/db/schema';
 import type { NormalizedBillingEvent } from '@/lib/billing';
 
 export interface UserEntitlement {
@@ -2507,6 +2699,23 @@ export interface UserEntitlement {
   status: string;
   customerId: string | null;
   currentPeriodEnd: string | null;
+}
+
+interface DevStore {
+  leads: Array<{ id: string; email: string; source: string; createdAt: string }>;
+  orders: Array<{ id: string; customerEmail: string | null; provider: string; amountUsd: string; status: string; createdAt: string }>;
+  webhookIds: Set<string>;
+}
+
+interface DevCreditsStore {
+  balances: Map<string, number>;
+  tx: Map<string, Array<{ id: string; delta: number; reason: string; referenceId: string | null; createdAt: string }>>;
+}
+
+function creditsForEvent(event: NormalizedBillingEvent): number {
+  if (event.kind !== 'order_paid' && event.kind !== 'subscription_upsert') return 0;
+  const amount = Number(event.amountUsd ?? 0);
+  return amount >= 100 ? 2000 : 500;
 }
 
 export async function getUserEntitlement(opts: {
@@ -2551,10 +2760,50 @@ export async function getUserEntitlement(opts: {
 
 export async function syncBillingEventToDb(
   event: NormalizedBillingEvent
-): Promise<{ persisted: boolean; duplicate: boolean }> {
-  if (!isDbConfigured() || event.kind === 'ignored') {
-    return { persisted: false, duplicate: false };
+): Promise<{ persisted: boolean; duplicate: boolean; creditsGranted: number }> {
+  if (event.kind === 'ignored') {
+    return { persisted: false, duplicate: false, creditsGranted: 0 };
   }
+
+  // Zero-DB dev/preview ledger so webhooks, idempotency, credits & admin orders work even before DATABASE_URL is set
+  if (!isDbConfigured()) {
+    const g = globalThis as unknown as { __okshipDevData?: DevStore; __okshipCreditsStore?: DevCreditsStore };
+    const dev = (g.__okshipDevData ??= { leads: [], orders: [], webhookIds: new Set<string>() });
+    const whKey = \`\${event.provider}:\${event.eventId}\`;
+    if (dev.webhookIds.has(whKey)) {
+      return { persisted: false, duplicate: true, creditsGranted: 0 };
+    }
+    dev.webhookIds.add(whKey);
+    if (event.kind === 'order_paid' || event.kind === 'subscription_upsert') {
+      dev.orders.unshift({
+        id: \`ord_\${crypto.randomBytes(6).toString('hex')}\`,
+        customerEmail: event.customerEmail ?? null,
+        provider: event.provider,
+        amountUsd: event.amountUsd ?? '19.00',
+        status: event.status ?? 'paid',
+        createdAt: new Date().toISOString()
+      });
+    }
+    const grant = creditsForEvent(event);
+    let creditsGranted = 0;
+    if (grant > 0 && event.userId) {
+      const cs = (g.__okshipCreditsStore ??= { balances: new Map(), tx: new Map() });
+      const cur = cs.balances.get(event.userId) ?? 25;
+      cs.balances.set(event.userId, cur + grant);
+      const list = cs.tx.get(event.userId) ?? [];
+      list.unshift({
+        id: \`crx_\${crypto.randomBytes(6).toString('hex')}\`,
+        delta: grant,
+        reason: \`\${event.provider}.\${event.kind}\`,
+        referenceId: event.eventId,
+        createdAt: new Date().toISOString()
+      });
+      cs.tx.set(event.userId, list.slice(0, 50));
+      creditsGranted = grant;
+    }
+    return { persisted: false, duplicate: false, creditsGranted };
+  }
+
   const db = getDb();
 
   // Idempotency guard: ignore replayed provider events
@@ -2564,7 +2813,7 @@ export async function syncBillingEventToDb(
     .onConflictDoNothing({ target: webhookEvents.id })
     .returning({ id: webhookEvents.id });
   if (inserted.length === 0) {
-    return { persisted: false, duplicate: true };
+    return { persisted: false, duplicate: true, creditsGranted: 0 };
   }
 
   let resolvedUserId = event.userId ?? null;
@@ -2634,7 +2883,37 @@ export async function syncBillingEventToDb(
       .onConflictDoNothing({ target: orders.externalId });
   }
 
-  return { persisted: true, duplicate: false };
+  // Auto-grant AI credits atomically on paid order or active subscription (replay-safe via webhookEvents guard above)
+  let creditsGranted = 0;
+  const grant = creditsForEvent(event);
+  if (resolvedUserId && grant > 0) {
+    await db
+      .insert(creditBalances)
+      .values({
+        userId: resolvedUserId,
+        balance: 25 + grant,
+        lifetimeGranted: 25 + grant,
+        updatedAt: new Date()
+      })
+      .onConflictDoUpdate({
+        target: creditBalances.userId,
+        set: {
+          balance: sql\`\${creditBalances.balance} + \${grant}\`,
+          lifetimeGranted: sql\`\${creditBalances.lifetimeGranted} + \${grant}\`,
+          updatedAt: new Date()
+        }
+      });
+    await db.insert(creditTransactions).values({
+      id: \`crx_\${crypto.randomBytes(8).toString('hex')}\`,
+      userId: resolvedUserId,
+      delta: grant,
+      reason: \`\${event.provider}.\${event.kind}\`,
+      referenceId: event.eventId
+    });
+    creditsGranted = grant;
+  }
+
+  return { persisted: true, duplicate: false, creditsGranted };
 }
 `
         : `import type { NormalizedBillingEvent } from '@/lib/billing';
@@ -2653,8 +2932,8 @@ export async function getUserEntitlement(): Promise<UserEntitlement> {
 
 export async function syncBillingEventToDb(
   _event: NormalizedBillingEvent
-): Promise<{ persisted: boolean; duplicate: boolean }> {
-  return { persisted: false, duplicate: false };
+): Promise<{ persisted: boolean; duplicate: boolean; creditsGranted: number }> {
+  return { persisted: false, duplicate: false, creditsGranted: 0 };
 }
 `;
       files.push({
@@ -2664,7 +2943,7 @@ export async function syncBillingEventToDb(
 
       const checkoutAuthImport = hasAuth ? `import { getAuth } from '@/lib/auth';\n` : '';
       const checkoutSessionBlock = hasAuth
-        ? `    const session = await getAuth().api.getSession({ headers: req.headers });\n    const userId = session?.user.id;\n    const customerEmail = body.email ?? session?.user.email;\n`
+        ? `    const session = await getAuth().api.getSession({ headers: req.headers });\n    if (!session) {\n      return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });\n    }\n    const userId = session.user.id;\n    const customerEmail = body.email ?? session.user.email;\n`
         : `    const userId: string | undefined = undefined;\n    const customerEmail = body.email;\n`;
       files.push({
         rel: joinPosix(appRoot, 'api/billing/checkout/route.ts'),
@@ -2806,7 +3085,8 @@ export async function POST(req: NextRequest) {
     event_type: event.eventType,
     kind: event.kind,
     persisted: synced.persisted,
-    duplicate: synced.duplicate
+    duplicate: synced.duplicate,
+    credits_granted: synced.creditsGranted
   });
 }
 `
@@ -3318,7 +3598,7 @@ export async function GET() {
         protectExisting: f.protectExisting
       });
     }
-    const merged = mergePackageDeps(cwd, deps, devDeps);
+    const merged = mergePackageDeps(cwd, deps, devDeps, scriptsToAdd);
     depsAdded = merged.depsAdded;
     devDepsAdded = merged.devDepsAdded;
 

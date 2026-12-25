@@ -41,10 +41,10 @@ npx skills add okship-hq/okship
 # 5. Remote read-only MCP (no install at all)
 # https://okship.vyrakit.com/mcp  (official MCP Registry: io.github.okship-hq/okship)
 ```
-*(Fallback release tarball: `npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.0/okship-0.4.0.tgz`.)*
+*(Fallback release tarball: `npm install -g https://github.com/okship-hq/okship/releases/download/v0.4.1/okship-0.4.1.tgz`.)*
 
 ## Status
-**Free Beta (v0.4.0)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
+**Free Beta (v0.4.1)** — MIT licensed. Billing/mandate schemas and exit codes (`21`, `40`, `41`) are reserved for post-beta Pro tiers.
 
 ## Development
 ```bash
