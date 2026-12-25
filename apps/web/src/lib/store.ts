@@ -791,17 +791,20 @@ function memMetrics(): MemoryMetricsShape {
   return gMetrics.__okshipMetrics;
 }
 
+function isInternalPreviewHost(host: string): boolean {
+  return (
+    host === 'okship.vyrakit.com' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    (host !== 'okship-showcase.vercel.app' && host.endsWith('.vercel.app') && host.startsWith('okship-'))
+  );
+}
+
 function normalizeRefererHost(referer?: string | null): string {
   if (!referer) return 'direct';
   try {
     const host = new URL(referer).hostname.toLowerCase().replace(/^www\./, '');
-    if (
-      !host ||
-      host === 'okship.vyrakit.com' ||
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('.vercel.app') && host.startsWith('okship-web')
-    ) {
+    if (!host || isInternalPreviewHost(host)) {
       return '';
     }
     if (host === 't.co') return 'x.com (t.co)';
@@ -960,6 +963,9 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
     if (res) {
       const totalsRaw = parseRedisHash(res[0]);
       const todayRaw = parseRedisHash(res[1]);
+      const referersClean = Object.fromEntries(
+        Object.entries(parseRedisHash(res[6])).filter(([k]) => !isInternalPreviewHost(k))
+      );
       return {
         backend: 'upstash-redis',
         generated_at: new Date().toISOString(),
@@ -971,7 +977,7 @@ export async function getTelemetrySummary(): Promise<TelemetrySummary> {
         totals: { ...emptyCounts(), ...(totalsRaw as Partial<Record<TelemetryEventKind, number>>) },
         today_totals: { ...emptyCounts(), ...(todayRaw as Partial<Record<TelemetryEventKind, number>>) },
         top_paths: topSorted(parseRedisHash(res[5]), 15),
-        top_referers: topSorted(parseRedisHash(res[6]), 15),
+        top_referers: topSorted(referersClean, 15),
         mcp_tools: topSorted(parseRedisHash(res[7]), 10)
       };
     }
