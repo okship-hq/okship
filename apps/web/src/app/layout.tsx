@@ -4,23 +4,23 @@ import './globals.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://okship.vyrakit.com'),
-  title: 'okship — Agent-Native SaaS Launch Control Plane',
+  title: 'okship — AI Search Visibility Radar & Agent-Native Launch Control Plane',
   description:
-    'AI runs init, doctor, deploy, audit, and launch via CLI or MCP. Humans only approve auth, high-risk confirmations, and payments. Free during beta.',
+    'Does AI recommend your product or your competitors? Measure real AI visibility, HN/GitHub/Wikidata citations & 23 launch checks, and get 1-click Cursor fix files. Free during beta.',
   alternates: { canonical: 'https://okship.vyrakit.com/' },
   openGraph: {
-    title: 'okship — AI Runs. Humans Approve.',
+    title: 'okship — Does AI recommend your product? Or your competitors?',
     description:
-      'Agent-native SaaS launch control plane with CLI, stdio + remote MCP, SKILL.md, and zero-secrets-in-chat human gates.',
+      'Live AI Search Visibility Radar + 23-check AI discoverability & launch audit with 1-click Cursor fix files and remote MCP.',
     url: 'https://okship.vyrakit.com',
     siteName: 'okship',
     type: 'website'
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'okship — AI Runs. Humans Approve.',
+    title: 'okship — Does AI recommend your product? Or your competitors?',
     description:
-      'CLI + MCP control plane built for Claude Code, Codex CLI, Cursor, Gemini CLI, and Antigravity.'
+      'Free AI Search Visibility Radar + 23-check launch audit, real citations, competitor discovery & 1-click Cursor fix files.'
   }
 };
 

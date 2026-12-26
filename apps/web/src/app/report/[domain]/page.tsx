@@ -79,22 +79,60 @@ export async function generateMetadata(props: {
   params: Promise<{ domain: string }>;
 }): Promise<Metadata> {
   const { domain: raw } = await props.params;
-  const { domain, entry } = await resolveDomainReport(raw);
+  const [{ domain, entry }, vis] = await Promise.all([
+    resolveDomainReport(raw),
+    getCachedVisibilityReport(decodeURIComponent(raw))
+  ]);
+  const ogImageUrl = `https://okship.vyrakit.com/api/v1/og/report/${domain}`;
+  const reportUrl = `https://okship.vyrakit.com/report/${domain}`;
+
   if (!entry) {
+    const title = `${domain} — AI Search Visibility & Launch Audit | okship`;
+    const description = `Run a free AI Search Visibility radar & 23-check launch audit (/llms.txt, AI bots, security, SEO & Cursor fix files) for ${domain}.`;
     return {
-      title: `${domain} — AI Discoverability & SaaS Launch Audit | okship`,
-      description: `Run a free 100-point deterministic AI discoverability, llms.txt, security, SEO, and MoR compliance audit for ${domain}.`,
-      alternates: { canonical: `https://okship.vyrakit.com/report/${domain}` }
+      title,
+      description,
+      alternates: { canonical: reportUrl },
+      openGraph: {
+        title,
+        description,
+        url: reportUrl,
+        images: [{ url: ogImageUrl, width: 1200, height: 630, alt: title }]
+      },
+      twitter: {
+        card: 'summary_large_image',
+        title,
+        description,
+        images: [ogImageUrl]
+      }
     };
   }
+
+  const brand = vis?.brand || entry.name;
+  const cardTitle = vis
+    ? `${brand} (${domain}): ${vis.visibility_score}/100 AI Visibility (${vis.visibility_grade}) · ${entry.score}/100 Tech (${entry.grade})`
+    : `${brand} (${domain}): ${entry.score}/100 Launch & AI Discoverability (Grade ${entry.grade})`;
+  const compsText =
+    vis && vis.top_competitors.length > 0
+      ? ` Competitors surfaced: ${vis.top_competitors.slice(0, 3).map((c) => c.name).join(', ')}.`
+      : '';
+  const cardDesc = `AI Discovery ${entry.category_scores.ai_discovery.earned}/25 · ${entry.passed_count}/${entry.total_checks} checks passed.${compsText} Free 1-click Cursor fix prompt & 7 drop-in files.`;
+
   return {
-    title: `${entry.name} (${domain}) AI Discoverability & Launch Score: ${entry.score}/100 (Grade ${entry.grade})`,
-    description: `${entry.name} scored ${entry.score}/100 (Grade ${entry.grade}, AI Discovery ${entry.category_scores.ai_discovery.earned}/25, ${entry.passed_count}/${entry.total_checks} checks passed) on okship's deterministic launch & llms.txt audit.`,
-    alternates: { canonical: `https://okship.vyrakit.com/report/${domain}` },
+    title: cardTitle,
+    description: cardDesc,
+    alternates: { canonical: reportUrl },
     openGraph: {
-      title: `${entry.name} scored ${entry.score}/100 (Grade ${entry.grade}) on AI Discoverability`,
-      description: `AI Discovery ${entry.category_scores.ai_discovery.earned}/25 · Security ${entry.category_scores.security.earned}/20 · SEO ${entry.category_scores.seo.earned}/20 · Compliance ${entry.category_scores.compliance.earned}/15.`,
-      url: `https://okship.vyrakit.com/report/${domain}`
+      title: cardTitle,
+      description: cardDesc,
+      url: reportUrl,
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: cardTitle }]
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: cardTitle,
+      description: cardDesc,
+      images: [ogImageUrl]
     }
   };
 }

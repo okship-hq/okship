@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-export const alt = 'okship — AI Runs. Humans Approve.';
+export const alt = 'okship — Does AI recommend your product? Or your competitors?';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -33,26 +33,26 @@ export default function OpenGraphImage() {
           <span
             style={{
               fontSize: 18,
-              color: '#98a1b0',
-              border: '1px solid #232832',
+              color: '#10b981',
+              border: '1px solid #10b981',
               borderRadius: 999,
               padding: '4px 14px',
               marginLeft: 8
             }}
           >
-            free beta · io.github.okship-hq/okship
+            AI Search Visibility Radar · Free Beta
           </span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ fontSize: 72, fontWeight: 700, lineHeight: 1.05, letterSpacing: '-0.03em' }}>
-            AI runs the launch.
+          <div style={{ fontSize: 68, fontWeight: 700, lineHeight: 1.06, letterSpacing: '-0.03em' }}>
+            Does AI recommend your product?
           </div>
-          <div style={{ fontSize: 64, fontWeight: 600, lineHeight: 1.05, color: '#98a1b0', letterSpacing: '-0.03em' }}>
-            You just press approve.
+          <div style={{ fontSize: 58, fontWeight: 600, lineHeight: 1.06, color: '#98a1b0', letterSpacing: '-0.03em' }}>
+            Or your competitors?
           </div>
-          <div style={{ fontSize: 26, color: '#98a1b0', marginTop: 8 }}>
-            CLI · stdio &amp; remote MCP · SKILL.md · Human gates · Zero secrets in chat
+          <div style={{ fontSize: 25, color: '#98a1b0', marginTop: 8 }}>
+            Live AI Recommendations · HN / GitHub / Wikidata Citations · 23 Launch Checks · 1-Click Cursor Fixes
           </div>
         </div>
 
@@ -67,8 +67,8 @@ export default function OpenGraphImage() {
             fontFamily: 'monospace'
           }}
         >
-          <span style={{ color: '#f59e0b' }}>● EXIT 22 · NEEDS_HUMAN</span>
-          <span style={{ color: '#10b981' }}>→ APPROVED · AUDIT 100/100</span>
+          <span style={{ color: '#fcd34d' }}>● LIVE COMPETITOR RADAR</span>
+          <span style={{ color: '#10b981' }}>→ okship.vyrakit.com</span>
         </div>
       </div>
     ),
