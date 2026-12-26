@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AuditResult, GateRisk, GateStatus, GateType } from '@okship/protocol';
+import type { VisibilityRadarResult } from '@okship/core';
 import { makeGateId, makeId, makeUserCode } from '@okship/protocol';
 
 export interface StoredUser {
@@ -661,6 +662,97 @@ export async function getAuditById(id: string): Promise<StoredAudit | null> {
     return raw ? (JSON.parse(raw) as StoredAudit) : null;
   }
   return loadLocalStore().audits.find((a) => a.id === id) ?? null;
+}
+
+const memoryVisibilityCache = new Map<string, { report: VisibilityRadarResult; expiresAt: number }>();
+let memoryCreditsEmptyUntil = 0;
+const memoryPaidBudget = new Map<string, number>();
+
+function visibilityCacheKey(domain: string, query?: string): string {
+  const cleanDomain = extractDomainSlug(domain);
+  const q = (query ?? '').trim().toLowerCase();
+  if (!q) return `okship:vis:${cleanDomain}:default`;
+  const h = crypto.createHash('sha256').update(q).digest('hex').slice(0, 12);
+  return `okship:vis:${cleanDomain}:${h}`;
+}
+
+export async function saveVisibilityReport(
+  report: VisibilityRadarResult,
+  customQuery?: string
+): Promise<void> {
+  const domain = extractDomainSlug(report.domain || report.final_url);
+  if (!domain) return;
+  const specificKey = visibilityCacheKey(domain, customQuery);
+  const latestKey = `okship:vis_latest:${domain}`;
+  const ttlSec = 60 * 60 * 24; // 24 hours cache to keep API costs near $0
+
+  if (redisConfig()) {
+    const json = JSON.stringify(report);
+    await rpipeline([
+      ['SET', specificKey, json, 'EX', ttlSec],
+      ['SET', latestKey, json, 'EX', ttlSec * 7]
+    ]);
+    return;
+  }
+  const expiresAt = Date.now() + ttlSec * 1000;
+  memoryVisibilityCache.set(specificKey, { report, expiresAt });
+  memoryVisibilityCache.set(latestKey, { report, expiresAt });
+}
+
+export async function getCachedVisibilityReport(
+  domainOrUrl: string,
+  customQuery?: string
+): Promise<VisibilityRadarResult | null> {
+  const domain = extractDomainSlug(domainOrUrl);
+  if (!domain) return null;
+  const key = customQuery !== undefined ? visibilityCacheKey(domain, customQuery) : `okship:vis_latest:${domain}`;
+  if (redisConfig()) {
+    const raw = await rcmd<string>('GET', key);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as VisibilityRadarResult;
+    } catch {
+      return null;
+    }
+  }
+  const hit = memoryVisibilityCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.report;
+  return null;
+}
+
+export async function isPaidCreditsCooldownActive(): Promise<boolean> {
+  if (redisConfig()) {
+    const v = await rcmd<string>('GET', 'okship:radar:credits_empty');
+    return Boolean(v);
+  }
+  return Date.now() < memoryCreditsEmptyUntil;
+}
+
+export async function markPaidCreditsEmpty(): Promise<void> {
+  if (redisConfig()) {
+    await rcmd('SET', 'okship:radar:credits_empty', '1', 'EX', 1800); // re-check every 30 min automatically
+    return;
+  }
+  memoryCreditsEmptyUntil = Date.now() + 1800_000;
+}
+
+export async function checkAndConsumePaidRadarBudget(dailyMax = 60): Promise<boolean> {
+  const today = new Date().toISOString().slice(0, 10);
+  if (redisConfig()) {
+    try {
+      const key = `okship:radar:paid_scans:${today}`;
+      const count = (await rcmd<number>('INCR', key)) ?? 1;
+      if (count === 1) {
+        await rcmd('EXPIRE', key, 60 * 60 * 26);
+      }
+      return count <= dailyMax;
+    } catch {
+      return false;
+    }
+  }
+  const cur = (memoryPaidBudget.get(today) ?? 0) + 1;
+  memoryPaidBudget.set(today, cur);
+  return cur <= dailyMax;
 }
 
 export async function addToWaitlist(

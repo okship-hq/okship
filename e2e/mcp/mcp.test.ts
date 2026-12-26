@@ -88,6 +88,7 @@ describe('MCP servers', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'audit_url',
+      'check_ai_visibility',
       'compare_urls',
       'generate_launch_files',
       'get_spec',

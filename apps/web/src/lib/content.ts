@@ -110,23 +110,24 @@ okship plan --json
 
 ## MCP
 - Local stdio (zero install): \`npx -y okship-hq/cli mcp\` (or \`okship mcp\` after \`brew install okship-hq/tap/okship\`)
-- Remote read-only (no install): \`https://okship.vyrakit.com/mcp\` (\`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
+- Remote read-only (no install): \`https://okship.vyrakit.com/mcp\` (\`check_ai_visibility\`, \`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
 - Official MCP Registry: \`io.github.okship-hq/okship\`
 `;
 
 export const LLMS_TXT = `# okship
 
-> okship is an agent-native SaaS launch control plane. AI coding agents run init, doctor, deploy, audit, and launch via CLI or MCP; humans only approve auth, high-risk confirmations, and (post-beta) payments.
+> okship is an AI Search Visibility Radar (GEO) and agent-native SaaS launch control plane. Measure whether AI models, Hacker News, GitHub, and Wikidata recommend your product vs competitors, run a 23-check AI discoverability audit, and let AI coding agents ship fixes via CLI or MCP.
 
 ## Quickstart for AI Agents
-- [2026 AI Discoverability Leaderboard](https://okship.vyrakit.com/leaderboard): Deterministic 100-point benchmark of 30 famous SaaS boilerplates, AI tools & dev infra sites
+- [Live AI Visibility Radar API](https://okship.vyrakit.com/api/v1/visibility): POST \`{ "url": "https://your-site.com", "query": "optional buyer query" }\` for live AI mention rate, competitors surfaced, HN/GitHub/Wikidata authority, and 1-click Cursor fix prompt
+- [2026 AI Discoverability Leaderboard](https://okship.vyrakit.com/leaderboard): Deterministic 100-point benchmark of 67 SaaS boilerplates, AI tools & dev infra sites
 - [Interactive 9-Module SaaS Demo](https://okship.vyrakit.com/demo): Live browser playground (3 themes, 4 billing providers, atomic AI credits, Founder Admin)
 - [SKILL.md](https://okship.vyrakit.com/SKILL.md): Agent operating guide (installable via \`npx skills add okship-hq/okship\`)
 - [Quickstart](https://okship.vyrakit.com/docs/quickstart.md): End-to-end launch workflow
 - [Protocol Spec](https://okship.vyrakit.com/docs/protocol.md): Envelope schema, exit codes, and human gates
 
 ## Machine Endpoints
-- [Remote Read-Only MCP](https://okship.vyrakit.com/mcp): Streamable HTTP (\`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
+- [Remote Read-Only MCP](https://okship.vyrakit.com/mcp): Streamable HTTP (\`check_ai_visibility\`, \`audit_url\`, \`compare_urls\`, \`generate_launch_files\`, \`search_docs\`, \`get_spec\`)
 - [A2A Agent Card](https://okship.vyrakit.com/.well-known/agent-card.json): Capabilities and skill manifest
 - [MCP Discovery Metadata](https://okship.vyrakit.com/.well-known/mcp.json): Registry identifier \`io.github.okship-hq/okship\`
 - [OpenAPI 3.1](https://okship.vyrakit.com/openapi.json): Cloud API specification

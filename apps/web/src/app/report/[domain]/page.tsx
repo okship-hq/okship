@@ -3,13 +3,14 @@ import Link from 'next/link';
 import { buildAuditFixPrompt, generateLaunchFiles } from '@okship/core';
 import { SiteHeader } from '@/components/SiteHeader';
 import { ReportActionsClient } from '@/components/ReportActionsClient';
+import { VisibilityRadarPanel } from '@/components/VisibilityRadarPanel';
 import {
   findLeaderboardEntryByDomain,
   getLeaderboardDomain,
   LEADERBOARD_ENTRIES,
   type LeaderboardEntry
 } from '@/lib/leaderboard-data';
-import { extractDomainSlug, getLatestAuditByDomain } from '@/lib/store';
+import { extractDomainSlug, getCachedVisibilityReport, getLatestAuditByDomain } from '@/lib/store';
 
 export const dynamicParams = true;
 
@@ -109,7 +110,10 @@ export default async function DomainReportPage(props: {
   params: Promise<{ domain: string }>;
 }) {
   const { domain: raw } = await props.params;
-  const { domain, entry, source } = await resolveDomainReport(raw);
+  const [{ domain, entry, source }, visibilityReport] = await Promise.all([
+    resolveDomainReport(raw),
+    getCachedVisibilityReport(decodeURIComponent(raw))
+  ]);
   const badgeUrl = `https://okship.vyrakit.com/api/v1/badge/domain/${domain}.svg`;
   const reportUrl = `https://okship.vyrakit.com/report/${domain}`;
   const badgeMarkdown = `[![okship AI Ready](${badgeUrl})](${reportUrl})`;
@@ -289,6 +293,13 @@ export default async function DomainReportPage(props: {
             />
           </div>
         </section>
+
+        {/* Live AI Search Visibility & Competitor Radar */}
+        <VisibilityRadarPanel
+          domain={domain}
+          targetUrl={entry.url}
+          initialReport={visibilityReport}
+        />
 
         {/* Failing Checks & Actionable Fixes */}
         <section className="mt-6 rounded-2xl border border-[#232832] bg-[#111419] p-6">

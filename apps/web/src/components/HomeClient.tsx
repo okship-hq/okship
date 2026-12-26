@@ -2,27 +2,15 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import type { VisibilityRadarResult } from '@okship/core';
 import { SiteHeader } from './SiteHeader';
 import { trackUserAction } from './TelemetryBeacon';
 
-interface QuickAuditResult {
-  id: string;
-  domain?: string;
-  report_url?: string;
-  share_url: string;
-  fix_prompt: string;
-  result: {
-    final_url: string;
-    score: number;
-    grade: string;
-    category_scores: {
-      ai_discovery: { earned: number; possible: number };
-      security: { earned: number; possible: number };
-      seo: { earned: number; possible: number };
-      compliance: { earned: number; possible: number };
-    };
-    checks: Array<{ id: string; title: string; pass: boolean; weight: number; fix: string }>;
-  };
+interface QuickRadarResponse {
+  cached: boolean;
+  domain: string;
+  report_url: string;
+  result: VisibilityRadarResult;
 }
 
 const AGENT_PROMPTS = [
@@ -77,29 +65,31 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [simPhase, setSimPhase] = useState<SimPhase>('paused');
   const [auditUrl, setAuditUrl] = useState('');
+  const [buyerQuery, setBuyerQuery] = useState('');
   const [auditing, setAuditing] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
-  const [auditResult, setAuditResult] = useState<QuickAuditResult | null>(null);
+  const [radarResult, setRadarResult] = useState<QuickRadarResponse | null>(null);
 
-  const runQuickAudit = async (rawTarget: string) => {
+  const runQuickRadar = async (rawTarget: string, customQ?: string) => {
     const cleaned = rawTarget.trim();
     if (!cleaned) return;
     const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    const q = (customQ !== undefined ? customQ : buyerQuery).trim();
     setAuditing(true);
     setAuditError(null);
-    trackUserAction('hero_quick_audit', cleaned.replace(/^https?:\/\//, '').split('/')[0]);
+    trackUserAction('hero_ai_visibility_radar', cleaned.replace(/^https?:\/\//, '').split('/')[0]);
     try {
-      const res = await fetch('/api/v1/audit', {
+      const res = await fetch('/api/v1/visibility', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: normalized })
+        body: JSON.stringify({ url: normalized, query: q || undefined })
       });
-      const data = (await res.json()) as QuickAuditResult & { error?: string };
-      if (!res.ok) {
-        setAuditError(data.error ?? `Audit failed (HTTP ${res.status})`);
+      const data = (await res.json()) as QuickRadarResponse & { error?: string };
+      if (!res.ok || !data.result) {
+        setAuditError(data.error ?? `Visibility check failed (HTTP ${res.status})`);
         return;
       }
-      setAuditResult(data);
+      setRadarResult(data);
     } catch (err) {
       setAuditError((err as Error).message);
     } finally {
@@ -109,7 +99,7 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
 
   const onAuditSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void runQuickAudit(auditUrl);
+    void runQuickRadar(auditUrl);
   };
 
   const copy = async (text: string, key: string, target?: string) => {
@@ -183,104 +173,134 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
         <section className="mx-auto max-w-3xl text-center">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#232832] bg-[#111419] px-3 py-1 font-mono-tabular text-xs text-[#98a1b0]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" />
-            MIT open source · Free during beta · io.github.okship-hq/okship
+            AI Search Visibility Radar + Launch Control Plane · Free Beta · MIT Open Source
           </div>
           <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-6xl">
-            AI runs the launch.
+            Does AI recommend your product?
             <br />
-            <span className="text-[#98a1b0]">You just press approve.</span>
+            <span className="text-[#98a1b0]">Or your competitors?</span>
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#98a1b0] sm:text-lg">
-            ShipFast was built for humans copying boilerplates. <strong className="text-white">okship</strong> is a CLI, MCP server, and approval control plane built for AI coding agents — with zero secrets in chat.
+            Cursor writes your code, but it can&apos;t see what ChatGPT, Perplexity, Hacker News &amp; GitHub actually recommend. <strong className="text-white">okship</strong> measures your live AI Visibility, surfaces the competitors winning your buyers, and gives Cursor a 1-click fix prompt.
           </p>
 
-          {/* Instant 3-Second Free Site Audit Hook (converts `/` visitors immediately) */}
-          <div className="mt-8 rounded-2xl border border-[#10b981]/40 bg-[#111419] p-4 text-left shadow-2xl shadow-black/40 sm:p-5">
+          {/* Live AI Search Visibility Radar Box */}
+          <div className="mt-8 rounded-2xl border border-[#10b981]/45 bg-[#111419] p-4 text-left shadow-2xl shadow-black/40 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-mono-tabular text-xs font-semibold text-[#10b981]">
-                ● INSTANT 3-SECOND CHECK · Free AI Discoverability &amp; Launch Audit (No Sign-Up)
+                ● LIVE AI VISIBILITY RADAR · Test Real AI Recommendations, Citations &amp; 23 Tech Checks (Free)
               </div>
               <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[11px] text-[#667085]">
                 <span>Try:</span>
-                {['shipfa.st', 'openai.com', 'okship-showcase.vercel.app'].map((sample) => (
+                {[
+                  { host: 'shipfa.st', q: 'Next.js SaaS boilerplate' },
+                  { host: 'linear.app', q: 'issue tracking tool for engineering teams' },
+                  { host: 'okship-showcase.vercel.app', q: 'AI SaaS starter kit' }
+                ].map((sample) => (
                   <button
-                    key={sample}
+                    key={sample.host}
                     type="button"
                     onClick={() => {
-                      setAuditUrl(`https://${sample}`);
-                      void runQuickAudit(`https://${sample}`);
+                      setAuditUrl(`https://${sample.host}`);
+                      setBuyerQuery(sample.q);
+                      void runQuickRadar(`https://${sample.host}`, sample.q);
                     }}
                     className="rounded border border-[#232832] bg-[#0b0d10] px-2 py-0.5 text-[#98a1b0] transition hover:border-[#10b981] hover:text-white"
                   >
-                    {sample}
+                    {sample.host}
                   </button>
                 ))}
               </div>
             </div>
-            <form onSubmit={onAuditSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <input
-                type="text"
-                required
-                value={auditUrl}
-                onChange={(e) => setAuditUrl(e.target.value)}
-                placeholder="https://your-saas.com — test llms.txt, AI bots, security & compliance"
-                className="flex-1 rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 font-mono-tabular text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={auditing}
-                className="shrink-0 rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] transition hover:bg-[#34d399] disabled:opacity-60"
-              >
-                {auditing ? 'Auditing 23 checks…' : 'Check My Site Free'}
-              </button>
+            <form onSubmit={onAuditSubmit} className="mt-3 flex flex-col gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  required
+                  value={auditUrl}
+                  onChange={(e) => setAuditUrl(e.target.value)}
+                  placeholder="https://your-product.com"
+                  className="flex-1 rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 font-mono-tabular text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={buyerQuery}
+                  onChange={(e) => setBuyerQuery(e.target.value)}
+                  placeholder="Buyer query (optional, e.g. best AI note taker)"
+                  className="sm:w-72 rounded-xl border border-[#232832] bg-[#0b0d10] px-3.5 py-2.5 text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={auditing}
+                  className="shrink-0 rounded-xl bg-[#10b981] px-5 py-2.5 text-sm font-semibold text-[#052e16] transition hover:bg-[#34d399] disabled:opacity-60"
+                >
+                  {auditing ? 'Probing AI & citations…' : 'Check AI Visibility'}
+                </button>
+              </div>
             </form>
             {auditError && <p className="mt-2 text-xs text-[#fca5a5]">{auditError}</p>}
-            {auditResult && (
+            {radarResult && (
               <div className="mt-4 rounded-xl border border-[#232832] bg-[#0b0d10] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="font-mono-tabular text-xs text-[#98a1b0]">{auditResult.result.final_url}</div>
-                    <div className="mt-1 flex items-center gap-3 font-mono-tabular text-sm">
+                    <div className="font-mono-tabular text-xs text-[#98a1b0]">
+                      {radarResult.result.brand} ({radarResult.domain}) · Query: &ldquo;{radarResult.result.buyer_query}&rdquo;
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono-tabular text-sm">
                       <span className="text-xl font-bold text-white">
-                        {auditResult.result.score}/100 (Grade {auditResult.result.grade})
+                        AI Visibility {radarResult.result.visibility_score}/100 (Grade {radarResult.result.visibility_grade})
                       </span>
-                      <span className="text-xs text-[#6ee7b7]">
-                        AI Discovery {auditResult.result.category_scores.ai_discovery.earned}/25
+                      <span className="rounded bg-[#111419] px-2 py-0.5 text-xs text-[#6ee7b7]">
+                        AI Mention: {radarResult.result.mention_summary.engines_mentioned}/{radarResult.result.mention_summary.engines_checked}
                       </span>
                       <span className="text-xs text-[#98a1b0]">
-                        Compliance {auditResult.result.category_scores.compliance.earned}/15
+                        HN: {radarResult.result.external_authority.hacker_news.domain_mentions} · GitHub: {radarResult.result.external_authority.github.domain_repos} · Tech: {radarResult.result.technical_audit.score}/100
                       </span>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => copy(auditResult.fix_prompt, 'hero-fix', auditResult.result.final_url)}
+                      onClick={() => copy(radarResult.result.fix_prompt, 'hero-fix', radarResult.domain)}
                       className="rounded-lg bg-[#10b981] px-3 py-1.5 font-mono-tabular text-xs font-semibold text-[#052e16]"
                     >
-                      {copiedKey === 'hero-fix' ? 'Copied AI Fix Prompt!' : 'Copy AI Fix Prompt'}
+                      {copiedKey === 'hero-fix' ? '✓ Copied GEO Fix Prompt!' : 'Copy Cursor GEO Fix Prompt'}
                     </button>
                     <Link
-                      href={auditResult.domain ? `/report/${auditResult.domain}` : `/audit/${auditResult.id}`}
+                      href={`/report/${radarResult.domain}`}
                       className="rounded-lg border border-[#232832] px-3 py-1.5 font-mono-tabular text-xs text-white hover:border-[#10b981]"
                     >
-                      Full 23-Check Report &amp; Fix Files →
+                      Full Visibility Report &amp; 7 Fix Files →
                     </Link>
                   </div>
                 </div>
-                {auditResult.result.checks.filter((c) => !c.pass).length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5 font-mono-tabular text-[11px]">
-                    {auditResult.result.checks
-                      .filter((c) => !c.pass)
-                      .slice(0, 4)
-                      .map((fc) => (
+                {radarResult.result.top_competitors.length > 0 && (
+                  <div className="mt-3">
+                    <div className="font-mono-tabular text-[11px] text-[#98a1b0]">
+                      Competitors surfaced instead:
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono-tabular text-[11px]">
+                      {radarResult.result.top_competitors.slice(0, 5).map((comp) => (
                         <span
-                          key={fc.id}
-                          className="rounded-md border border-[#ef4444]/35 bg-[#ef4444]/10 px-2 py-0.5 text-[#fca5a5]"
+                          key={`${comp.name}-${comp.domain}`}
+                          className="rounded-md border border-[#f59e0b]/35 bg-[#f59e0b]/10 px-2 py-0.5 text-[#fcd34d]"
                         >
-                          ✕ {fc.title}
+                          {comp.name}{comp.domain ? ` (${comp.domain})` : ''}
                         </span>
                       ))}
+                    </div>
+                  </div>
+                )}
+                {radarResult.result.key_gaps.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5 font-mono-tabular text-[11px]">
+                    {radarResult.result.key_gaps.slice(0, 3).map((gap) => (
+                      <span
+                        key={gap}
+                        className="rounded-md border border-[#ef4444]/35 bg-[#ef4444]/10 px-2 py-0.5 text-[#fca5a5]"
+                      >
+                        ✕ {gap}
+                      </span>
+                    ))}
                   </div>
                 )}
               </div>

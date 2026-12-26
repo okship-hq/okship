@@ -26,6 +26,7 @@ import {
   readLatestAudit,
   readState,
   runAudit,
+  runVisibilityRadar,
   SsrfBlockedError,
   type EngineContext
 } from '@okship/core';
@@ -477,6 +478,65 @@ export function createRemoteMcpServer(opts?: {
             fix_prompt: fixPrompt,
             next_hint: 'npx okship-hq/cli init my-saas --stack ai-saas --json'
           } as unknown as Record<string, unknown>
+        };
+      } catch (err) {
+        const code = err instanceof SsrfBlockedError ? 'E_AUDIT_SSRF_BLOCKED' : 'E_AUDIT_FETCH_FAILED';
+        return {
+          content: [{ type: 'text' as const, text: `${code}: ${(err as Error).message}` }],
+          isError: true
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'check_ai_visibility',
+    {
+      title: 'Check real AI Search Visibility & Competitors (GEO Radar)',
+      description:
+        'Probe live LLMs plus real Hacker News, GitHub, Wikidata, and Wayback external authority signals to see whether AI recommends a domain for buyer queries vs which competitors it recommends instead, alongside a 23-check technical AI-discoverability audit and a ready-to-run fix prompt.',
+      inputSchema: {
+        url: z.string().url().describe('Public http:// or https:// website URL to analyze'),
+        query: z
+          .string()
+          .optional()
+          .describe('Optional buyer search question or product category (auto-inferred from page if omitted)')
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async ({ url, query }) => {
+      try {
+        const res = await runVisibilityRadar({
+          url,
+          query,
+          openRouterApiKey: process.env.OPENROUTER_API_KEY,
+          githubToken: process.env.GITHUB_TOKEN,
+          allowPaidWebSearch: process.env.OKSHIP_MCP_ALLOW_PAID === '1',
+          auditOptions: {
+            allowPrivateNetwork: opts?.allowPrivateNetwork,
+            fetchImpl: opts?.fetchImpl
+          }
+        });
+        const comps = res.top_competitors.slice(0, 4).map((c) => c.name).join(', ');
+        const summary = `${res.brand} (${res.domain}): AI Visibility ${res.visibility_score}/100 (Grade ${res.visibility_grade}) · Mentioned in ${res.mention_summary.engines_mentioned}/${res.mention_summary.engines_checked} AI engines · External Authority ${res.external_authority.authority_score}/100 (HN: ${res.external_authority.hacker_news.domain_mentions}, GitHub: ${res.external_authority.github.domain_repos}, Wikidata: ${res.external_authority.wikidata.found ? 'yes' : 'no'}) · Tech Audit ${res.technical_audit.score}/100.${comps ? ` Competitors surfaced: ${comps}.` : ''}`;
+        return {
+          content: [{ type: 'text' as const, text: summary }],
+          structuredContent: {
+            domain: res.domain,
+            brand: res.brand,
+            buyer_query: res.buyer_query,
+            visibility_score: res.visibility_score,
+            visibility_grade: res.visibility_grade,
+            probe_mode: res.probe_mode,
+            mention_summary: res.mention_summary,
+            engines: res.engines,
+            top_competitors: res.top_competitors,
+            external_authority: res.external_authority,
+            technical_score: res.technical_audit.score,
+            key_gaps: res.key_gaps,
+            fix_prompt: res.fix_prompt,
+            report_url: `https://okship.vyrakit.com/report/${res.domain}`
+          }
         };
       } catch (err) {
         const code = err instanceof SsrfBlockedError ? 'E_AUDIT_SSRF_BLOCKED' : 'E_AUDIT_FETCH_FAILED';
