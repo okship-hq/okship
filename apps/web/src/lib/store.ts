@@ -941,6 +941,22 @@ const DIRECTORY_PROBE_PATTERNS = [
   'grader',
   'mcpqueen',
   'agent-index',
+  'mcp-index',
+  'mcpindex',
+  'mcplayer',
+  'agenttoolindex',
+  'agent2tool',
+  'level-ai',
+  'yozorai',
+  'faceabot',
+  'prongbot',
+  'agentvalcon',
+  'collector',
+  'verifier',
+  'verifymcp',
+  'neuronto',
+  'lowdown',
+  'undici',
   'ainet',
   'alalanet',
   'mcp4copilot',
@@ -1139,16 +1155,15 @@ function summarizeLifecycle(
 ): LifecycleFunnelSummary {
   const byId = new Map<string, ActorLifecycle>();
   for (const rawActor of actorsList) {
-    // Retroactively ensure self-checks, scanner labels, and SSE-only probes are classified as directory_probe
+    // Retroactively ensure self-checks, known bot/probe/collector labels, and SSE-only probes are always classified as directory_probe
     const isSelf = isInternalSelfTraffic(rawActor.label);
+    const isKnownProbeLabel = isDirectoryOrHealthProbe(rawActor.label, '');
     const isSseOnlyProbe =
       rawActor.real_actions === 0 &&
       rawActor.journey.length > 0 &&
       rawActor.journey.every((s) => s === 'mcp:sse_probe' || s === 'mcp:rpc');
     const reclassified: ActorLifecycle =
-      isSelf ||
-      isSseOnlyProbe ||
-      (rawActor.real_actions === 0 && isDirectoryOrHealthProbe(rawActor.label, ''))
+      isSelf || isKnownProbeLabel || isSseOnlyProbe
         ? { ...rawActor, actor_type: 'directory_probe' }
         : rawActor;
     byId.set(reclassified.actor_id, reclassified);
