@@ -215,6 +215,8 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
             <form onSubmit={onAuditSubmit} className="mt-3 flex flex-col gap-2">
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
+                  id="hero-audit-url"
+                  name="url"
                   type="text"
                   required
                   value={auditUrl}
@@ -223,6 +225,8 @@ export function HomeClient({ agentMarkdown }: { agentMarkdown: string }) {
                   className="flex-1 rounded-xl border border-[#232832] bg-[#0b0d10] px-4 py-2.5 font-mono-tabular text-sm text-white placeholder-[#667085] focus:border-[#10b981] focus:outline-none"
                 />
                 <input
+                  id="hero-buyer-query"
+                  name="query"
                   type="text"
                   value={buyerQuery}
                   onChange={(e) => setBuyerQuery(e.target.value)}

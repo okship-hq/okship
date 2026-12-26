@@ -83,6 +83,8 @@ export function VisibilityRadarPanel(props: {
         </div>
         <form onSubmit={onSubmit} className="mt-4 flex flex-col gap-2 sm:flex-row">
           <input
+            id="radar-buyer-query-empty"
+            name="buyer_query"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -253,7 +255,9 @@ export function VisibilityRadarPanel(props: {
       {report.key_gaps.length > 0 && (
         <div className="mt-5 rounded-xl border border-[#ef4444]/30 bg-[#ef4444]/5 p-4">
           <div className="font-mono-tabular text-[11px] font-semibold text-[#fca5a5]">
-            WHY AI ISN&apos;T RECOMMENDING {report.brand.toUpperCase()} YET
+            {report.mention_summary.engines_mentioned > 0
+              ? `REMAINING AI VISIBILITY GAPS FOR ${report.brand.toUpperCase()}`
+              : `WHY AI ISN'T RECOMMENDING ${report.brand.toUpperCase()} YET`}
           </div>
           <ul className="mt-2 space-y-1.5 text-xs text-[#e4e4e7]">
             {report.key_gaps.map((g) => (
@@ -272,6 +276,8 @@ export function VisibilityRadarPanel(props: {
           {copied ? '✓ Copied GEO + Cursor Fix Prompt!' : 'Copy GEO + Cursor Fix Prompt'}
         </button>
         <input
+          id="radar-buyer-query"
+          name="buyer_query"
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
